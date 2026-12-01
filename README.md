@@ -1,1 +1,163 @@
+# Local SDE CLI
 
+A local-first GitHub issue-to-PR coding agent written in TypeScript. GitHub REST calls use Node.js built-in `fetch`; no Octokit or other GitHub SDK is used. It uses a locally hosted Ollama model for repository analysis and code changes. The CLI supplies a general-purpose set of repository and process tools; the model decides which tools to use, what code and tests are appropriate, and whether each stage is complete.
+
+## Operating model
+
+1. Verify GitHub credentials and repository access.
+2. List open issues and let you select one.
+3. Create a local branch from the current checked-out branch. The name includes a 12-character cryptographically random suffix so concurrent or repeated runs for the same issue do not request the same branch name.
+4. Run the configured, editable Markdown stages (`design`, `implementation`, `tests`, `github-push`, `review`).
+5. For each stage, the LLM inspects evidence, chooses the applicable tools and actions, performs the work, and returns a completion or blocked decision.
+6. The `github-push` readiness stage determines which repository support/configuration files and ignore/exclusion mechanisms are appropriate for the detected ecosystem; it makes justified changes but does not publish.
+7. Have the final read-only review inspect all changes, then show a bounded file/stat summary and ask for approval before commit, push, and PR creation.
+
+The CLI does **not** require `src/`, `tests/`, `package.json`, a particular language, a particular test framework, or a fixed test command. Those decisions belong to the LLM based on the issue and repository. The CLI retains only generic runtime constraints: repository path boundaries, configured ignored paths, per-request/per-command timeouts, human continuation checkpoints, diff-size limits, and user approval for publishing actions.
+
+## Toolset provided to the LLM
+
+| Tool | Purpose |
+|---|---|
+| `get_repository_info` | Current branch, HEAD, and working-tree state |
+| `get_environment` | OS, architecture, and Node runtime details |
+| `find_executable` | Discover whether a local executable is available on PATH |
+| `list_files` | Inspect repository files and directories |
+| `search_files` | Search repository text for a literal string |
+| `get_file_info` | Inspect file/directory metadata |
+| `read_file` | Read text files or line ranges |
+| `write_file` | Create or replace files |
+| `append_file` | Append content to files |
+| `replace_in_file` | Perform exact text replacements |
+| `create_directory` | Create directories and parent directories |
+| `move_path` | Move or rename repository paths |
+| `copy_path` | Copy files or directory trees |
+| `delete_path` | Delete paths inside the repository, subject to ignored-path protection |
+| `run_command` | Run any locally installed executable with a separate argument array |
+| `git_status` | Inspect working-tree status |
+| `git_diff` | Inspect unstaged or staged changes |
+| `git_log` | Inspect recent commits |
+| `git_branches` | Inspect local and remote-tracking branches |
+
+`run_command` has no language-specific allowlist and does not interpolate model-provided arguments into a shell command. It accepts an executable name and an array of arguments, and runs with a working directory constrained to the local repository. This supports tools such as npm, pnpm, yarn, bun, Go, Python, Rust, Java, .NET, Make, and other executables installed on the machine. Availability is determined at runtime by the model using the tools.
+
+The LLM must follow each tool's JSON schema. For example, `write_file` takes `{ "path": "src/example.ts", "content": "..." }`; source code belongs in `content`, never in `path`. `run_command` takes `{ "program": "npm", "args": ["test"] }`.
+
+## Implementation notes
+
+- The project is implemented in TypeScript with strict compiler settings.
+- GitHub REST requests use the built-in Node.js `fetch` API and typed request/response interfaces; no GitHub SDK is installed.
+- Other small runtime dependencies are used for CLI parsing/prompts, `.env` loading, YAML parsing, and configuration validation.
+- Public types, functions, and class methods include documentation comments describing purpose, inputs, outputs, errors, and processing.
+
+## Requirements
+
+- Node.js 20+
+- Git
+- Ollama running locally with a coding model that supports `/api/chat` tool calling
+- An existing local clone of the configured GitHub repository
+- A GitHub fine-grained PAT
+
+GitHub account passwords are not accepted for API or Git-over-HTTPS authentication. Create a fine-grained PAT with access to the target repository and permissions:
+- Metadata: read
+- Issues: read
+- Contents: read and write
+- Pull requests: read and write
+
+The token is read from `.env`, never written into the Git remote URL, and supplied to a temporary Git askpass helper only during `git push`.
+
+## Setup
+
+```bash
+npm install
+npm run typecheck
+npm run build
+# Remove a previous global link if it points to an older CLI checkout.
+npm unlink -g local-sde-cli
+npm link
+sde --version  # should print 0.2.3
+cp .env.example .env
+# Edit .env and sde.config.yaml
+ollama serve
+ollama pull qwen3-coder:30b
+```
+
+Configure `.env`:
+
+```dotenv
+GITHUB_TOKEN=github_pat_xxx
+GITHUB_OWNER=your-org-or-user
+GITHUB_REPO=your-repository
+LOCAL_REPO_PATH=/absolute/path/to/your/clone
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen3-coder:30b
+BRANCH_PREFIX=ai
+```
+
+The repository path must point to a clean Git working tree. The CLI intentionally refuses to start when there are uncommitted changes, so it does not mix existing work with agent changes.
+
+## Usage
+
+```bash
+sde login                  # verify token and repository access
+sde issues                 # list open GitHub issues
+sde run                    # select an issue and run the configured stages
+sde run --config sde.config.yaml
+```
+
+Without `npm link`, use `npm run dev -- login`, `npm run dev -- issues`, or `npm run dev -- run`.
+
+## Configuration
+
+- `.env`: GitHub repository, PAT, local clone path, Ollama URL/model.
+- `sde.config.yaml`: stage order, model/context settings, human checkpoint interval, command/request timeouts, ignored paths, diff limits, and publishing approvals.
+- `config/stages/*.md`: editable stage objectives plus YAML front matter containing an `allowed_tools` list. The CLI parses and validates this list, exposes only those tools to Ollama, and checks every tool call against the allowlist again at the dispatcher boundary. At runtime, the CLI prints the executable path and active stage allowlist so a stale global `sde` installation is immediately visible. Stage names are extensible: add a stage name to `workflow.stages`, create the matching Markdown file, and list only known tool names in its front matter.
+
+Example stage-file header:
+
+```yaml
+---
+allowed_tools:
+  - list_files
+  - read_file
+  - git_diff
+---
+```
+
+The Markdown content follows the closing `---`. Unknown or duplicate tool names are rejected before the stage starts.
+
+Each stage has a separate enforced tool allowlist. The design and review stages are read-only and do not receive file mutation or arbitrary command-execution tools. Implementation receives repository read/write tools but no arbitrary command runner. The tests stage receives repository inspection/editing tools and `run_command` to create/update tests and execute validation. The `github-push` stage runs after tests and before the final review. It inspects the actual repository and local environment, then uses engineering judgment to determine which repository-level support, metadata, setup, and ignore/exclusion mechanisms are required for a safe and reproducible push. It is deliberately language- and framework-agnostic: the LLM decides which files, formats, or conventions apply based on repository evidence, and makes only justified changes. The stage instructions do not prescribe a particular ignore-file name or language-specific file list. This stage prepares the repository; it does not commit, push, or create a PR. The final read-only review runs afterward so it can inspect every change made by this preparation stage. The Markdown instructions define stage responsibilities; tool allowlists are enforced by the CLI, not just by prompting. Completed stage summaries are passed to later stages as context.
+
+There is no fixed maximum number of Ollama rounds or tool calls per stage. The model returns `STAGE_STATUS: COMPLETE` only when it judges that stage's objectives are satisfied, or `STAGE_STATUS: BLOCKED` when it cannot proceed. If it omits the status protocol, the CLI asks it to clarify rather than silently assuming success; three consecutive responses without the required status protocol stop the stage. After every `humanCheckpointEveryToolCalls` tool calls (default: 100), the CLI pauses and asks whether to continue. Approving resumes the same conversation and repository state; declining stops before later stages, commit, push, or PR. Per-request and per-command timeouts remain in force, and Ctrl+C can be used to interrupt the process.
+
+## Local-first and security boundary
+
+Ollama requests go to `OLLAMA_BASE_URL`, defaulting to `127.0.0.1`. GitHub API calls are made directly with Node.js built-in `fetch` for authentication, issue listing, and PR creation. The GitHub integration has no third-party SDK dependency. Git network access is used for the final push. Branch creation is local and based on the current checked-out branch; the CLI does not fetch or pull automatically.
+
+The LLM can execute arbitrary locally installed programs through `run_command`. This is necessary for language- and framework-independent development, but it means the agent has the same local execution capabilities as the user running it. Use a disposable clone, inspect the diff, keep credentials out of the repository, and do not run it against production working directories without review. The CLI blocks access outside the repository through file tools, blocks configured ignored paths, applies those same ignore patterns during final Git preview and commit staging (even when the target clone has no repository-native ignore configuration), does not use shell interpolation for command arguments, and applies command timeouts. These protections do not make arbitrary project commands harmless.
+
+## Current limitations
+
+- Tool-call reliability depends on the selected Ollama model and its tool-calling behavior.
+- The agent operates on the local repository and local tools; it does not automatically access remote build systems, databases, or browsers.
+- The current workflow assumes the local clone's `origin` points at the configured GitHub repository and uses the current local branch as the PR base.
+- A successful push can occur without a PR if you decline the final prompt.
+
+### Blocked validation/review stages
+
+When the tests, GitHub push-readiness, or review stage reports `STAGE_STATUS: BLOCKED`, the CLI asks whether to return the findings to implementation. Approval starts another implementation → tests → GitHub push-readiness → review cycle with the blocker summary included in the next LLM context. Declining stops before commit, push, or PR.
+
+### Confirming the active CLI build
+
+Before running a task, `sde --version` should print `0.2.3`. At the beginning of `sde run`, the CLI prints its version and executable path. Each stage then prints its enforced tool allowlist. In the design stage, that list must not contain `write_file`, `append_file`, `replace_in_file`, `create_directory`, `move_path`, `copy_path`, `delete_path`, or `run_command`. If the log instead shows a fixed 40-round budget or omits the allowlist line, the command is invoking an older compiled/global installation. Rebuild and relink from the current project directory before retrying.
+
+When tests, GitHub push-readiness, or review returns `STAGE_STATUS: BLOCKED`, the CLI asks whether to send the blocker evidence back through implementation. Approval reruns implementation, tests, GitHub push-readiness, and review; declining stops before commit, push, or PR.
+
+## v0.2.3 reliability changes
+
+- Process output is streamed and capped per stream instead of failing at Node.js `maxBuffer` limits.
+- Publish previews use `git diff --stat`, `--name-only`, and `--numstat`; the workflow no longer captures the full diff into memory.
+- Configured `agent.ignoredPaths` are applied to both publish previews and `git add` as an additional CLI safety boundary. The GitHub push-readiness stage determines the repository-native ignore/exclusion rules appropriate to the actual project.
+- Commit, push, and pull-request steps report their completion state separately. A push or PR error includes the branch state and likely GitHub permission/remote checks.
+- File append/replace operations preserve BOM-marked UTF-16 encodings instead of corrupting files such as UTF-16 README files.
+- A language-agnostic `github-push` readiness stage checks repository-specific support and ignore/exclusion configuration before final review.
+- Issue branches include a fresh 12-character cryptographically random suffix; local ref collisions are checked and retried.

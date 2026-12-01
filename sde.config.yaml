@@ -1,0 +1,30 @@
+version: 1
+agent:
+  temperature: 0.1
+  # Ollama context size. Increase only if the selected model and hardware support it.
+  numCtx: 32768
+  # The agent continues until the LLM declares COMPLETE/BLOCKED or a human stops it.
+  # Ask for human approval after each 100 tool calls; set to another positive number as needed.
+  humanCheckpointEveryToolCalls: 100
+  requestTimeoutMs: 180000
+  maxCommandTimeoutMs: 600000
+  maxContextChars: 100000
+  # Paths the agent cannot inspect/modify; also excluded from final Git preview and commit staging.
+  ignoredPaths:
+    - .git
+    - node_modules
+    - dist
+    - .env
+    - .env.*
+    - secrets
+workflow:
+  stages:
+    - design
+    - implementation
+    - tests
+    - github-push
+    - review
+  requireApprovalBeforePush: true
+  requireApprovalBeforePullRequest: true
+  maxChangedFiles: 100
+  maxDiffLines: 10000
