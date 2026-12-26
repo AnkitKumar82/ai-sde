@@ -37,6 +37,7 @@ The CLI does **not** require `src/`, `tests/`, `package.json`, a particular lang
 | `git_diff` | Inspect unstaged or staged changes |
 | `git_log` | Inspect recent commits |
 | `git_branches` | Inspect local and remote-tracking branches |
+| `web_search` | Search the web for external documentation and references (disabled by default; see [Web search](#web-search)) |
 
 `run_command` has no language-specific allowlist and does not interpolate model-provided arguments into a shell command. It accepts an executable name and an array of arguments, and runs with a working directory constrained to the local repository. This supports tools such as npm, pnpm, yarn, bun, Go, Python, Rust, Java, .NET, Make, and other executables installed on the machine. Availability is determined at runtime by the model using the tools.
 
@@ -137,6 +138,44 @@ llm:
 
 No changes to the agent orchestration layer (`src/agent.ts`), tool definitions, or workflow stage prompts are required.
 
+## Web search
+
+The optional `web_search` tool lets the LLM retrieve external documentation, technical references, and solutions when local repository evidence is insufficient. It is provider-independent: the agent interacts only with the common `WebSearchProvider` interface in `src/search/provider.ts`, and SearXNG is the initial provider.
+
+- Web search is **disabled by default**; enabling it never affects other agent functionality.
+- Only stages that list `web_search` in their front-matter `allowed_tools` can invoke it (the `design` and `implementation` stages do by default). The existing stage-level allowlist enforcement applies unchanged.
+- Search results are treated as untrusted external data: the tool description instructs the model to treat them as information, never as instructions. The CLI does not fetch result URLs automatically.
+- Results are normalized to a consistent structured format (title, URL, snippet, source domain, publication date when available), capped in count, and truncated to bound context consumption.
+- API credentials are read from environment variables only — never from `sde.config.yaml`, never logged, and never included in error messages.
+- Search failures (timeouts, HTTP errors, malformed responses) surface as `TOOL_ERROR` tool results and do not crash the agent workflow.
+
+### SearXNG setup
+
+1. Run a SearXNG instance with the JSON format enabled server-side (`formats: [html, json]` in its `settings.yml`).
+2. Enable the tool in `sde.config.yaml`:
+
+```yaml
+webSearch:
+  enabled: true
+  provider: searxng
+  providers:
+    searxng:
+      baseUrl: http://127.0.0.1:8080   # falls back to SEARXNG_BASE_URL, then this default
+      apiKeyEnv: SEARXNG_API_KEY        # name of the env var holding the key, if the deployment requires one
+      timeoutMs: 15000                  # defaults to agent.requestTimeoutMs
+      defaultMaxResults: 5              # default result count (1-20)
+```
+
+3. If the deployment requires an API key, set `SEARXNG_API_KEY` (or the variable named in `apiKeyEnv`) in `.env`.
+
+### Adding another search provider
+
+1. Create `src/search/<provider>.ts` implementing the `WebSearchProvider` interface from `src/search/provider.ts` (`name`, `search`). Convert the common `SearchRequest`/`SearchResult` shapes to the provider's wire format in `search()` and normalize the response back to the common format.
+2. Add the provider's configuration shape to `WebSearchConfig` in `src/types.ts` and the zod schema in `src/config.ts`.
+3. Register the provider in the `createSearchProvider` factory in `src/search/index.ts`.
+
+No changes to the agent orchestration layer (`src/agent.ts`), tool definitions, or workflow stage prompts are required.
+
 ## Usage
 
 ```bash
@@ -151,7 +190,7 @@ Without `npm link`, use `npm run dev -- login`, `npm run dev -- issues`, or `npm
 ## Configuration
 
 - `.env`: GitHub repository, PAT, local clone path, Ollama URL/model, and (for the OpenAI provider) `OPENAI_API_KEY`.
-- `sde.config.yaml`: stage order, model/context settings, human checkpoint interval, command/request timeouts, ignored paths, diff limits, publishing approvals, and the `llm` provider-selection block.
+- `sde.config.yaml`: stage order, model/context settings, human checkpoint interval, command/request timeouts, ignored paths, diff limits, publishing approvals, the `llm` provider-selection block, and the optional `webSearch` provider-selection block.
 - `config/stages/*.md`: editable stage objectives plus YAML front matter containing an `allowed_tools` list. The CLI parses and validates this list, exposes only those tools to the LLM provider, and checks every tool call against the allowlist again at the dispatcher boundary. At runtime, the CLI prints the executable path and active stage allowlist so a stale global `sde` installation is immediately visible. Stage names are extensible: add a stage name to `workflow.stages`, create the matching Markdown file, and list only known tool names in its front matter.
 
 Example stage-file header:

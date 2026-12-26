@@ -11,6 +11,7 @@ allowed_tools:
   - git_diff
   - git_log
   - git_branches
+  - web_search
   - write_file
   - append_file
   - replace_in_file

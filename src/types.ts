@@ -5,6 +5,30 @@
 export type StageName = string;
 
 /**
+ * Resolved web search provider selection and provider-specific settings.
+ * Present on `RuntimeConfig` only when web search is enabled; secrets such as API keys
+ * are never stored here — only the name of the environment variable that holds them.
+ */
+export interface WebSearchConfig {
+  /** Active web search provider identifier. */
+  provider: string;
+  /** Provider-specific settings; only the selected provider is initialized at startup. */
+  providers: {
+    /** SearXNG server settings. */
+    searxng: {
+      /** Base URL of the SearXNG instance. */
+      baseUrl: string;
+      /** Name of the environment variable holding the API key, if the deployment requires one; the key itself is never read from YAML. */
+      apiKeyEnv: string;
+      /** Per-request timeout in milliseconds. */
+      timeoutMs: number;
+      /** Default number of results returned when a search request omits `maxResults`. */
+      defaultMaxResults: number;
+    };
+  };
+}
+
+/**
  * Represents the validated, language-agnostic application configuration.
  * `agent` contains generic runtime/resource settings; `workflow` controls stage order
  * and publishing approvals. No field encodes a language-specific file or test rule.
@@ -41,6 +65,23 @@ export interface AppConfig {
     maxChangedFiles: number;
     /** Maximum diff-line count accepted before publishing. */
     maxDiffLines: number;
+  };
+  /**
+   * Optional web search settings from `sde.config.yaml`. The block is optional and disabled
+   * by default so existing configs keep validating and existing workflows are unaffected;
+   * `loadConfig` resolves it (YAML → environment → built-in defaults) into `RuntimeConfig.webSearch`
+   * only when `enabled: true`.
+   */
+  webSearch?: {
+    /** Whether the `web_search` tool is available; defaults to `false` for backward compatibility. */
+    enabled?: boolean;
+    /** Active web search provider; defaults to `searxng`. */
+    provider?: string;
+    /** Provider-specific overrides; only the selected provider is initialized at startup. */
+    providers?: {
+      /** SearXNG overrides. */
+      searxng?: { baseUrl?: string; apiKeyEnv?: string; timeoutMs?: number; defaultMaxResults?: number };
+    };
   };
   /**
    * Optional provider-selection settings from `sde.config.yaml`. Values are optional so

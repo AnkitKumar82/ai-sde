@@ -33,6 +33,23 @@ llm:
       apiKeyEnv: OPENAI_API_KEY
       model: gpt-4.1
       timeoutMs: 120000
+webSearch:
+  # Web search is disabled by default; enabling it exposes the `web_search` tool to stages
+  # that list it in their front-matter allowed_tools (design and implementation by default).
+  # Disabling web search never affects other agent functionality.
+  enabled: false
+  provider: searxng
+  providers:
+    searxng:
+      # baseUrl falls back to the SEARXNG_BASE_URL environment variable, then to http://127.0.0.1:8080.
+      # The SearXNG instance must have `format: json` enabled in its server configuration.
+      # baseUrl: http://127.0.0.1:8080
+      # The API key itself is read from the environment variable named here; never put it in YAML.
+      # apiKeyEnv: SEARXNG_API_KEY
+      # Per-request timeout; defaults to agent.requestTimeoutMs when omitted.
+      # timeoutMs: 15000
+      # Default number of results when a search request omits maxResults (1-20).
+      # defaultMaxResults: 5
 workflow:
   stages:
     - design
