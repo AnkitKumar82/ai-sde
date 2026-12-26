@@ -12,15 +12,15 @@ export type StageName = string;
 export interface AppConfig {
   /** Configuration schema version. */
   version: number;
-  /** Generic Ollama execution and repository-tool settings. */
+  /** Generic LLM execution and repository-tool settings. */
   agent: {
-    /** Sampling temperature passed to the Ollama chat API. */
+    /** Sampling temperature passed to the selected LLM provider. */
     temperature: number;
-    /** Context-window size requested from the selected Ollama model. */
+    /** Context-window size requested from the selected model; providers without an equivalent report it explicitly. */
     numCtx: number;
     /** Number of tool calls between human continuation checkpoints; the agent has no fixed round/tool-call ceiling. */
     humanCheckpointEveryToolCalls: number;
-    /** Maximum duration of one Ollama HTTP request in milliseconds. */
+    /** Maximum duration of one LLM request in milliseconds. */
     requestTimeoutMs: number;
     /** Maximum duration of one local command in milliseconds. */
     maxCommandTimeoutMs: number;
@@ -41,6 +41,22 @@ export interface AppConfig {
     maxChangedFiles: number;
     /** Maximum diff-line count accepted before publishing. */
     maxDiffLines: number;
+  };
+  /**
+   * Optional provider-selection settings from `sde.config.yaml`. Values are optional so
+   * existing configs without an `llm` block keep validating; `loadConfig` resolves them
+   * (YAML → environment → built-in defaults) into the fully populated `RuntimeConfig.llm`.
+   */
+  llm?: {
+    /** Active LLM provider; defaults to `ollama` for backward compatibility. */
+    provider?: 'ollama' | 'openai';
+    /** Provider-specific overrides; only the selected provider is initialized at startup. */
+    providers?: {
+      /** Local Ollama overrides. */
+      ollama?: { baseUrl?: string; model?: string; timeoutMs?: number };
+      /** Hosted OpenAI overrides. */
+      openai?: { apiKeyEnv?: string; model?: string; timeoutMs?: number };
+    };
   };
 }
 
@@ -64,6 +80,37 @@ export interface GitHubIssue {
 }
 
 /**
+ * Resolved LLM provider selection and provider-specific settings.
+ * The active provider is chosen through `sde.config.yaml` (`llm.provider`); secrets such as
+ * API keys are never stored here — only the name of the environment variable that holds them.
+ */
+export interface LlmConfig {
+  /** Active LLM provider identifier. */
+  provider: 'ollama' | 'openai';
+  /** Provider-specific settings; only the selected provider is initialized at startup. */
+  providers: {
+    /** Local Ollama server settings. */
+    ollama: {
+      /** Base URL of the Ollama server. */
+      baseUrl: string;
+      /** Model name/tag used for chat requests. */
+      model: string;
+      /** Per-request timeout in milliseconds. */
+      timeoutMs: number;
+    };
+    /** Hosted OpenAI settings. */
+    openai: {
+      /** Name of the environment variable holding the API key; the key itself is never read from YAML. */
+      apiKeyEnv: string;
+      /** Chat model name, e.g. `gpt-4.1`. */
+      model: string;
+      /** Per-request timeout in milliseconds. */
+      timeoutMs: number;
+    };
+  };
+}
+
+/**
  * Captures the outcome of one LLM-controlled workflow stage.
  * A stage is complete only when the model explicitly emits its completion protocol;
  * an explicit human stop and malformed completion protocol are distinct non-success states.
@@ -75,6 +122,6 @@ export interface StageResult {
   text: string;
   /** Number of tool calls executed during this stage. */
   toolCalls: number;
-  /** Number of Ollama request/response rounds used by this stage. */
+  /** Number of LLM request/response rounds used by this stage. */
   rounds: number;
 }

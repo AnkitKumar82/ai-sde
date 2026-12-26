@@ -2,7 +2,7 @@
   "name": "local-sde-cli",
   "version": "0.2.3",
   "private": true,
-  "description": "Local-first GitHub issue-to-PR coding agent powered by Ollama",
+  "description": "Local-first GitHub issue-to-PR coding agent powered by Ollama or OpenAI",
   "type": "module",
   "bin": {
     "sde": "dist/index.js"
@@ -11,7 +11,8 @@
     "build": "tsc -p tsconfig.json",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"tests/**/*.test.ts\""
   },
   "engines": {
     "node": ">=20"
@@ -20,6 +21,7 @@
     "commander": "^13.1.0",
     "dotenv": "^16.4.7",
     "inquirer": "^12.4.2",
+    "openai": "^5.0.0",
     "undici": "^8.14.1",
     "yaml": "^2.7.0",
     "zod": "^3.24.2"

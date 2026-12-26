@@ -1,6 +1,6 @@
 # Local SDE CLI
 
-A local-first GitHub issue-to-PR coding agent written in TypeScript. GitHub REST calls use Node.js built-in `fetch`; no Octokit or other GitHub SDK is used. It uses a locally hosted Ollama model for repository analysis and code changes. The CLI supplies a general-purpose set of repository and process tools; the model decides which tools to use, what code and tests are appropriate, and whether each stage is complete.
+A local-first GitHub issue-to-PR coding agent written in TypeScript. GitHub REST calls use Node.js built-in `fetch`; no Octokit or other GitHub SDK is used. LLM interactions go through a provider abstraction: a locally hosted Ollama model (default) or a hosted OpenAI model, selectable in `sde.config.yaml`. The CLI supplies a general-purpose set of repository and process tools; the model decides which tools to use, what code and tests are appropriate, and whether each stage is complete. The agent orchestration layer, tool definitions, tool execution, conversation history, and stage management are independent of the selected provider.
 
 ## Operating model
 
@@ -53,7 +53,7 @@ The LLM must follow each tool's JSON schema. For example, `write_file` takes `{ 
 
 - Node.js 20+
 - Git
-- Ollama running locally with a coding model that supports `/api/chat` tool calling
+- An LLM provider: Ollama running locally with a coding model that supports `/api/chat` tool calling (default), **or** an OpenAI API key for hosted models
 - An existing local clone of the configured GitHub repository
 - A GitHub fine-grained PAT
 
@@ -91,9 +91,51 @@ LOCAL_REPO_PATH=/absolute/path/to/your/clone
 OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=qwen3-coder:30b
 BRANCH_PREFIX=ai
+# Required only when sde.config.yaml selects the OpenAI provider (llm.provider: openai):
+OPENAI_API_KEY=sk-...
 ```
 
 The repository path must point to a clean Git working tree. The CLI intentionally refuses to start when there are uncommitted changes, so it does not mix existing work with agent changes.
+
+## LLM providers
+
+The CLI supports two LLM providers out of the box:
+
+| Provider | Selection | Authentication | Notes |
+|---|---|---|---|
+| `ollama` (default) | `llm.provider: ollama` | None (local server) | Existing behavior; `OLLAMA_BASE_URL`/`OLLAMA_MODEL` env vars still apply |
+| `openai` | `llm.provider: openai` | `OPENAI_API_KEY` environment variable (name configurable via `llm.providers.openai.apiKeyEnv`) | Uses the official `openai` TypeScript SDK; supports tool calling and multiple tool calls per response |
+
+Provider selection and provider-specific settings live in the `llm` block of `sde.config.yaml`:
+
+```yaml
+llm:
+  provider: ollama            # or: openai
+  providers:
+    ollama:
+      baseUrl: http://127.0.0.1:11434   # falls back to OLLAMA_BASE_URL, then this default
+      model: qwen3-coder:30b             # falls back to OLLAMA_MODEL, then this default
+      timeoutMs: 1800000                  # defaults to agent.requestTimeoutMs
+    openai:
+      apiKeyEnv: OPENAI_API_KEY  # name of the env var holding the key; the key itself is never in YAML
+      model: gpt-4.1
+      timeoutMs: 120000
+```
+
+- Only the selected provider is initialized at startup; credentials for the unselected provider are never read or required.
+- The selected provider's configuration is validated before any workflow stage starts. Selecting `openai` without a non-empty API key environment variable fails immediately with a setup-oriented error.
+- API keys are read from environment variables only — never from `sde.config.yaml`, never logged, and never included in error messages.
+- Provider-specific options are handled explicitly: for example, `agent.numCtx` maps to Ollama's `num_ctx`, while the OpenAI provider reports that it has no equivalent (OpenAI models use their own fixed context window) instead of silently ignoring it.
+- Tool calling is standardized across providers: tool definitions use one provider-neutral JSON-schema format, tool calls are normalized to a common internal representation with call IDs (the Ollama adapter synthesizes IDs because its protocol carries none), and tool results are correlated by ID/name. Stage-level tool allowlists and runtime enforcement are provider-independent.
+- Streaming is not currently aggregated by either adapter; both providers run in request/response mode per round, which the agent loop requires.
+
+### Adding another LLM provider
+
+1. Create `src/llm/<provider>.ts` implementing the `LlmProvider` interface from `src/llm/provider.ts` (`name`, `capabilities`, `chat`). Convert the common `ChatMessage`/`ToolDefinition` shapes to the provider's wire format in the request path and normalize the response back to the common format in `chat()`.
+2. Add the provider's configuration shape to `LlmConfig` in `src/types.ts` and the zod schema in `src/config.ts`.
+3. Register the provider in the `createProvider` factory in `src/llm/index.ts`.
+
+No changes to the agent orchestration layer (`src/agent.ts`), tool definitions, or workflow stage prompts are required.
 
 ## Usage
 
@@ -108,9 +150,9 @@ Without `npm link`, use `npm run dev -- login`, `npm run dev -- issues`, or `npm
 
 ## Configuration
 
-- `.env`: GitHub repository, PAT, local clone path, Ollama URL/model.
-- `sde.config.yaml`: stage order, model/context settings, human checkpoint interval, command/request timeouts, ignored paths, diff limits, and publishing approvals.
-- `config/stages/*.md`: editable stage objectives plus YAML front matter containing an `allowed_tools` list. The CLI parses and validates this list, exposes only those tools to Ollama, and checks every tool call against the allowlist again at the dispatcher boundary. At runtime, the CLI prints the executable path and active stage allowlist so a stale global `sde` installation is immediately visible. Stage names are extensible: add a stage name to `workflow.stages`, create the matching Markdown file, and list only known tool names in its front matter.
+- `.env`: GitHub repository, PAT, local clone path, Ollama URL/model, and (for the OpenAI provider) `OPENAI_API_KEY`.
+- `sde.config.yaml`: stage order, model/context settings, human checkpoint interval, command/request timeouts, ignored paths, diff limits, publishing approvals, and the `llm` provider-selection block.
+- `config/stages/*.md`: editable stage objectives plus YAML front matter containing an `allowed_tools` list. The CLI parses and validates this list, exposes only those tools to the LLM provider, and checks every tool call against the allowlist again at the dispatcher boundary. At runtime, the CLI prints the executable path and active stage allowlist so a stale global `sde` installation is immediately visible. Stage names are extensible: add a stage name to `workflow.stages`, create the matching Markdown file, and list only known tool names in its front matter.
 
 Example stage-file header:
 
@@ -127,17 +169,17 @@ The Markdown content follows the closing `---`. Unknown or duplicate tool names 
 
 Each stage has a separate enforced tool allowlist. The design and review stages are read-only and do not receive file mutation or arbitrary command-execution tools. Implementation receives repository read/write tools but no arbitrary command runner. The tests stage receives repository inspection/editing tools and `run_command` to create/update tests and execute validation. The `github-push` stage runs after tests and before the final review. It inspects the actual repository and local environment, then uses engineering judgment to determine which repository-level support, metadata, setup, and ignore/exclusion mechanisms are required for a safe and reproducible push. It is deliberately language- and framework-agnostic: the LLM decides which files, formats, or conventions apply based on repository evidence, and makes only justified changes. The stage instructions do not prescribe a particular ignore-file name or language-specific file list. This stage prepares the repository; it does not commit, push, or create a PR. The final read-only review runs afterward so it can inspect every change made by this preparation stage. The Markdown instructions define stage responsibilities; tool allowlists are enforced by the CLI, not just by prompting. Completed stage summaries are passed to later stages as context.
 
-There is no fixed maximum number of Ollama rounds or tool calls per stage. The model returns `STAGE_STATUS: COMPLETE` only when it judges that stage's objectives are satisfied, or `STAGE_STATUS: BLOCKED` when it cannot proceed. If it omits the status protocol, the CLI asks it to clarify rather than silently assuming success; three consecutive responses without the required status protocol stop the stage. After every `humanCheckpointEveryToolCalls` tool calls (default: 100), the CLI pauses and asks whether to continue. Approving resumes the same conversation and repository state; declining stops before later stages, commit, push, or PR. Per-request and per-command timeouts remain in force, and Ctrl+C can be used to interrupt the process.
+There is no fixed maximum number of LLM rounds or tool calls per stage. The model returns `STAGE_STATUS: COMPLETE` only when it judges that stage's objectives are satisfied, or `STAGE_STATUS: BLOCKED` when it cannot proceed. If it omits the status protocol, the CLI asks it to clarify rather than silently assuming success; three consecutive responses without the required status protocol stop the stage. After every `humanCheckpointEveryToolCalls` tool calls (default: 100), the CLI pauses and asks whether to continue. Approving resumes the same conversation and repository state; declining stops before later stages, commit, push, or PR. Per-request and per-command timeouts remain in force, and Ctrl+C can be used to interrupt the process.
 
 ## Local-first and security boundary
 
-Ollama requests go to `OLLAMA_BASE_URL`, defaulting to `127.0.0.1`. GitHub API calls are made directly with Node.js built-in `fetch` for authentication, issue listing, and PR creation. The GitHub integration has no third-party SDK dependency. Git network access is used for the final push. Branch creation is local and based on the current checked-out branch; the CLI does not fetch or pull automatically.
+With the default `ollama` provider, chat requests go to `OLLAMA_BASE_URL`, defaulting to `127.0.0.1`. With `llm.provider: openai`, chat requests go to the OpenAI API using the official SDK, and the API key is read from the configured environment variable. GitHub API calls are made directly with Node.js built-in `fetch` for authentication, issue listing, and PR creation. The GitHub integration has no third-party SDK dependency. Git network access is used for the final push. Branch creation is local and based on the current checked-out branch; the CLI does not fetch or pull automatically.
 
 The LLM can execute arbitrary locally installed programs through `run_command`. This is necessary for language- and framework-independent development, but it means the agent has the same local execution capabilities as the user running it. Use a disposable clone, inspect the diff, keep credentials out of the repository, and do not run it against production working directories without review. The CLI blocks access outside the repository through file tools, blocks configured ignored paths, applies those same ignore patterns during final Git preview and commit staging (even when the target clone has no repository-native ignore configuration), does not use shell interpolation for command arguments, and applies command timeouts. These protections do not make arbitrary project commands harmless.
 
 ## Current limitations
 
-- Tool-call reliability depends on the selected Ollama model and its tool-calling behavior.
+- Tool-call reliability depends on the selected LLM provider/model and its tool-calling behavior.
 - The agent operates on the local repository and local tools; it does not automatically access remote build systems, databases, or browsers.
 - The current workflow assumes the local clone's `origin` points at the configured GitHub repository and uses the current local branch as the PR base.
 - A successful push can occur without a PR if you decline the final prompt.
