@@ -5,6 +5,7 @@ import { loadConfig, loadStagePrompt } from './config.js';
 import { GitHubService } from './github.js';
 import { Agent, type StageCheckpoint } from './agent.js';
 import { createProvider } from './llm/index.js';
+import { createSearchProvider } from './search/index.js';
 import { commitAll, createBranch, currentBranch, ensureClean, pushWithToken, summarizeChanges } from './git.js';
 import type { GitHubIssue } from './types.js';
 import { Agent as UndiciAgent, setGlobalDispatcher } from 'undici';
@@ -100,7 +101,9 @@ async function handleRun(configPath: string): Promise<void> {
   const github = new GitHubService(cfg.token, cfg.owner, cfg.repo);
   const provider = createProvider(cfg.llm, cfg.app.agent);
   console.log(`[sde] LLM provider: ${provider.name}`);
-  const agent = new Agent(cfg, provider);
+  const searchProvider = createSearchProvider(cfg.webSearch);
+  console.log(`[sde] web search: ${searchProvider ? searchProvider.name : 'disabled'}`);
+  const agent = new Agent(cfg, provider, searchProvider);
   await github.verify();
 
   const issues = await github.listIssues();

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { z } from 'zod';
-import type { AppConfig, LlmConfig } from './types.js';
+import type { AppConfig, LlmConfig, WebSearchConfig } from './types.js';
 
 const schema = z.object({
   version: z.number().int().positive(),
@@ -16,6 +16,18 @@ const schema = z.object({
     maxContextChars: z.number().int().min(12000).default(100000),
     ignoredPaths: z.array(z.string()).default(['.git', 'node_modules', '.env', '.env.*', 'secrets'])
   }),
+  webSearch: z.object({
+    enabled: z.boolean().default(false),
+    provider: z.string().min(1).default('searxng'),
+    providers: z.object({
+      searxng: z.object({
+        baseUrl: z.string().url().optional(),
+        apiKeyEnv: z.string().min(1).optional(),
+        timeoutMs: z.number().int().min(1000).optional(),
+        defaultMaxResults: z.number().int().min(1).max(20).optional()
+      }).optional()
+    }).optional()
+  }).optional(),
   llm: z.object({
     provider: z.enum(['ollama', 'openai']).optional(),
     providers: z.object({
@@ -67,6 +79,8 @@ export interface RuntimeConfig {
   repoPath: string;
   /** Resolved LLM provider selection and provider-specific settings. */
   llm: LlmConfig;
+  /** Resolved web search provider selection and provider-specific settings; present only when web search is enabled. */
+  webSearch?: WebSearchConfig;
   /** Prefix applied to locally created issue branches. */
   branchPrefix: string;
 }
@@ -98,6 +112,7 @@ export function loadConfig(configPath = 'sde.config.yaml'): RuntimeConfig {
     throw new Error(`LOCAL_REPO_PATH is not a Git working tree: ${repoPath}`);
   }
   const llm = resolveLlmConfig(app);
+  const webSearch = resolveWebSearchConfig(app);
   return {
     app,
     token: required('GITHUB_TOKEN'),
@@ -105,6 +120,7 @@ export function loadConfig(configPath = 'sde.config.yaml'): RuntimeConfig {
     repo: required('GITHUB_REPO'),
     repoPath,
     llm,
+    ...(webSearch ? { webSearch } : {}),
     branchPrefix: process.env.BRANCH_PREFIX ?? 'ai'
   };
 }
@@ -177,4 +193,32 @@ export function loadStagePrompt(stage: string): StageInstructions {
   const instructions = content.slice(match[0].length).trim();
   if (!instructions) throw new Error(`Stage prompt ${file} has no Markdown instructions after its YAML front matter.`);
   return { instructions, allowedTools: parsed.data.allowed_tools };
+}
+
+/**
+ * Resolves the active web search provider selection and provider-specific settings.
+ * @param app Validated YAML application settings, including the optional `webSearch` block.
+ * @returns Fully populated web search configuration, or `undefined` when web search is disabled or absent.
+ * @throws If the selected provider is unsupported; validation is eager so misconfiguration fails before any workflow stage starts.
+ * Processing: applies the resolution order YAML → environment → built-in default for SearXNG
+ * settings (preserving `SEARXNG_BASE_URL` behavior), and returns `undefined` unless `enabled: true`,
+ * so disabling web search never affects other agent functionality.
+ */
+export function resolveWebSearchConfig(app: AppConfig): WebSearchConfig | undefined {
+  if (!app.webSearch?.enabled) return undefined;
+  const provider = app.webSearch.provider ?? 'searxng';
+  if (provider !== 'searxng') {
+    throw new Error(`Unsupported web search provider: ${provider}. Supported providers: searxng.`);
+  }
+  return {
+    provider,
+    providers: {
+      searxng: {
+        baseUrl: app.webSearch.providers?.searxng?.baseUrl ?? process.env.SEARXNG_BASE_URL ?? 'http://127.0.0.1:8080',
+        apiKeyEnv: app.webSearch.providers?.searxng?.apiKeyEnv ?? 'SEARXNG_API_KEY',
+        timeoutMs: app.webSearch.providers?.searxng?.timeoutMs ?? app.agent.requestTimeoutMs,
+        defaultMaxResults: app.webSearch.providers?.searxng?.defaultMaxResults ?? 5
+      }
+    }
+  };
 }
