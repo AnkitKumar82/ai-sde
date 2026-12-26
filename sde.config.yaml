@@ -24,8 +24,8 @@ llm:
     ollama:
       # baseUrl/model fall back to the OLLAMA_BASE_URL / OLLAMA_MODEL environment variables,
       # then to built-in defaults. Uncomment to pin values in YAML instead.
-      # baseUrl: http://127.0.0.1:11434
-      # model: qwen3-coder:30b
+      baseUrl: http://127.0.0.1:11434
+      model: qwen4:latest
       # Per-request timeout; defaults to agent.requestTimeoutMs when omitted.
       timeoutMs: 1800000
     openai:
@@ -47,9 +47,9 @@ webSearch:
       # The API key itself is read from the environment variable named here; never put it in YAML.
       # apiKeyEnv: SEARXNG_API_KEY
       # Per-request timeout; defaults to agent.requestTimeoutMs when omitted.
-      # timeoutMs: 15000
+      timeoutMs: 15000
       # Default number of results when a search request omits maxResults (1-20).
-      # defaultMaxResults: 5
+      defaultMaxResults: 20
 workflow:
   stages:
     - design
