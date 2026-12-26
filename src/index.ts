@@ -6,6 +6,7 @@ import { GitHubService } from './github.js';
 import { OllamaAgent, type StageCheckpoint } from './ollama-agent.js';
 import { commitAll, createBranch, currentBranch, ensureClean, pushWithToken, summarizeChanges } from './git.js';
 import type { GitHubIssue } from './types.js';
+import { Agent, setGlobalDispatcher } from 'undici';
 
 /**
  * Contains the GitHub issue fields passed into the LLM for one selected task.
@@ -86,6 +87,14 @@ async function handleIssues(): Promise<void> {
  */
 async function handleRun(configPath: string): Promise<void> {
   const cfg = loadConfig(configPath);
+  const undiciAgent = new Agent({
+      headersTimeout: 60 * 60 * 1000, // 60 minutes
+      bodyTimeout: 60 * 60 * 1000,    // 60 minutes
+      connectTimeout: 30 * 1000       // 30 seconds
+  });
+
+  setGlobalDispatcher(undiciAgent);
+  
   console.log(`[sde] version 0.2.3 | executable: ${process.argv[1] ?? '(unknown)'}`);
   const github = new GitHubService(cfg.token, cfg.owner, cfg.repo);
   const agent = new OllamaAgent(cfg);

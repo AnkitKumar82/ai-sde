@@ -9,11 +9,11 @@ const schema = z.object({
   version: z.number().int().positive(),
   agent: z.object({
     temperature: z.number().min(0).max(2).default(0.1),
-    numCtx: z.number().int().min(2048).max(262144).default(32768),
-    humanCheckpointEveryToolCalls: z.number().int().min(1).max(100000).default(100),
+    numCtx: z.number().int().min(2048).default(32768),
+    humanCheckpointEveryToolCalls: z.number().int().min(1).max(10000000).default(100),
     requestTimeoutMs: z.number().int().min(1000).default(180000),
-    maxCommandTimeoutMs: z.number().int().min(1000).max(1800000).default(600000),
-    maxContextChars: z.number().int().min(12000).max(500000).default(100000),
+    maxCommandTimeoutMs: z.number().int().min(1000).default(600000),
+    maxContextChars: z.number().int().min(12000).default(100000),
     ignoredPaths: z.array(z.string()).default(['.git', 'node_modules', '.env', '.env.*', 'secrets'])
   }),
   workflow: z.object({
