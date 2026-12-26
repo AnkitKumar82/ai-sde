@@ -1,7 +1,7 @@
 version: 1
 agent:
   temperature: 0.1
-  # Ollama context size. Increase only if the selected model and hardware support it.
+  # Context-window size requested from the selected model (Ollama `num_ctx`; reported as unsupported for OpenAI).
   numCtx: 262144
   # The agent continues until the LLM declares COMPLETE/BLOCKED or a human stops it.
   # Ask for human approval after each 100 tool calls; set to another positive number as needed.
@@ -17,6 +17,22 @@ agent:
     - .env
     - .env.*
     - secrets
+llm:
+  # Active LLM provider: "ollama" (default, backward compatible) or "openai".
+  provider: ollama
+  providers:
+    ollama:
+      # baseUrl/model fall back to the OLLAMA_BASE_URL / OLLAMA_MODEL environment variables,
+      # then to built-in defaults. Uncomment to pin values in YAML instead.
+      # baseUrl: http://127.0.0.1:11434
+      # model: qwen3-coder:30b
+      # Per-request timeout; defaults to agent.requestTimeoutMs when omitted.
+      timeoutMs: 1800000
+    openai:
+      # The API key itself is read from the environment variable named here; never put it in YAML.
+      apiKeyEnv: OPENAI_API_KEY
+      model: gpt-4.1
+      timeoutMs: 120000
 workflow:
   stages:
     - design

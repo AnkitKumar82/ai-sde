@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { z } from 'zod';
-import type { AppConfig } from './types.js';
+import type { AppConfig, LlmConfig } from './types.js';
 
 const schema = z.object({
   version: z.number().int().positive(),
@@ -16,6 +16,21 @@ const schema = z.object({
     maxContextChars: z.number().int().min(12000).default(100000),
     ignoredPaths: z.array(z.string()).default(['.git', 'node_modules', '.env', '.env.*', 'secrets'])
   }),
+  llm: z.object({
+    provider: z.enum(['ollama', 'openai']).optional(),
+    providers: z.object({
+      ollama: z.object({
+        baseUrl: z.string().url().optional(),
+        model: z.string().min(1).optional(),
+        timeoutMs: z.number().int().min(1000).optional()
+      }).optional(),
+      openai: z.object({
+        apiKeyEnv: z.string().min(1).optional(),
+        model: z.string().min(1).optional(),
+        timeoutMs: z.number().int().min(1000).optional()
+      }).optional()
+    }).optional()
+  }).optional(),
   workflow: z.object({
     stages: z.array(z.string().regex(/^[a-zA-Z0-9_-]+$/, 'Stage names may contain only letters, numbers, underscores, and hyphens.')).min(1),
     requireApprovalBeforePush: z.boolean().default(true),
@@ -36,7 +51,7 @@ export interface StageInstructions {
 }
 
 /**
- * Holds the fully resolved runtime settings needed by GitHub, Git, and Ollama services.
+ * Holds the fully resolved runtime settings needed by GitHub, Git, and LLM provider services.
  * Values are loaded from `.env` and the YAML file, with paths normalized to absolute paths.
  */
 export interface RuntimeConfig {
@@ -50,10 +65,8 @@ export interface RuntimeConfig {
   repo: string;
   /** Absolute filesystem path to the local Git clone. */
   repoPath: string;
-  /** Base URL for the local Ollama server. */
-  ollamaUrl: string;
-  /** Name/tag of the Ollama model used for agent stages. */
-  model: string;
+  /** Resolved LLM provider selection and provider-specific settings. */
+  llm: LlmConfig;
   /** Prefix applied to locally created issue branches. */
   branchPrefix: string;
 }
@@ -84,16 +97,48 @@ export function loadConfig(configPath = 'sde.config.yaml'): RuntimeConfig {
   if (!fs.existsSync(path.join(repoPath, '.git'))) {
     throw new Error(`LOCAL_REPO_PATH is not a Git working tree: ${repoPath}`);
   }
+  const llm = resolveLlmConfig(app);
   return {
     app,
     token: required('GITHUB_TOKEN'),
     owner: required('GITHUB_OWNER'),
     repo: required('GITHUB_REPO'),
     repoPath,
-    ollamaUrl: process.env.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434',
-    model: process.env.OLLAMA_MODEL ?? 'qwen3-coder:30b',
+    llm,
     branchPrefix: process.env.BRANCH_PREFIX ?? 'ai'
   };
+}
+
+/**
+ * Resolves the active LLM provider selection and provider-specific settings.
+ * @param app Validated YAML application settings, including the optional `llm` block.
+ * @returns Fully populated provider configuration with defaults applied.
+ * @throws If the selected provider is `openai` and its API key environment variable is unset or empty.
+ * Processing: applies the resolution order YAML → environment → built-in default for Ollama
+ * settings (preserving existing `OLLAMA_BASE_URL`/`OLLAMA_MODEL` behavior), and validates the
+ * selected provider eagerly so misconfiguration fails before any workflow stage starts.
+ */
+export function resolveLlmConfig(app: AppConfig): LlmConfig {
+  const provider = app.llm?.provider ?? 'ollama';
+  const llm: LlmConfig = {
+    provider,
+    providers: {
+      ollama: {
+        baseUrl: app.llm?.providers?.ollama?.baseUrl ?? process.env.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434',
+        model: app.llm?.providers?.ollama?.model ?? process.env.OLLAMA_MODEL ?? 'qwen3-coder:30b',
+        timeoutMs: app.llm?.providers?.ollama?.timeoutMs ?? app.agent.requestTimeoutMs
+      },
+      openai: {
+        apiKeyEnv: app.llm?.providers?.openai?.apiKeyEnv ?? 'OPENAI_API_KEY',
+        model: app.llm?.providers?.openai?.model ?? 'gpt-4.1',
+        timeoutMs: app.llm?.providers?.openai?.timeoutMs ?? 120000
+      }
+    }
+  };
+  if (provider === 'openai' && !process.env[llm.providers.openai.apiKeyEnv]) {
+    throw new Error(`Missing ${llm.providers.openai.apiKeyEnv}; set the OpenAI API key in the environment (API keys are never read from sde.config.yaml).`);
+  }
+  return llm;
 }
 
 /**

@@ -3,10 +3,11 @@ import { Command } from 'commander';
 import inquirer from 'inquirer';
 import { loadConfig, loadStagePrompt } from './config.js';
 import { GitHubService } from './github.js';
-import { OllamaAgent, type StageCheckpoint } from './ollama-agent.js';
+import { Agent, type StageCheckpoint } from './agent.js';
+import { createProvider } from './llm/index.js';
 import { commitAll, createBranch, currentBranch, ensureClean, pushWithToken, summarizeChanges } from './git.js';
 import type { GitHubIssue } from './types.js';
-import { Agent, setGlobalDispatcher } from 'undici';
+import { Agent as UndiciAgent, setGlobalDispatcher } from 'undici';
 
 /**
  * Contains the GitHub issue fields passed into the LLM for one selected task.
@@ -87,7 +88,7 @@ async function handleIssues(): Promise<void> {
  */
 async function handleRun(configPath: string): Promise<void> {
   const cfg = loadConfig(configPath);
-  const undiciAgent = new Agent({
+  const undiciAgent = new UndiciAgent({
       headersTimeout: 60 * 60 * 1000, // 60 minutes
       bodyTimeout: 60 * 60 * 1000,    // 60 minutes
       connectTimeout: 30 * 1000       // 30 seconds
@@ -97,7 +98,9 @@ async function handleRun(configPath: string): Promise<void> {
   
   console.log(`[sde] version 0.2.3 | executable: ${process.argv[1] ?? '(unknown)'}`);
   const github = new GitHubService(cfg.token, cfg.owner, cfg.repo);
-  const agent = new OllamaAgent(cfg);
+  const provider = createProvider(cfg.llm, cfg.app.agent);
+  console.log(`[sde] LLM provider: ${provider.name}`);
+  const agent = new Agent(cfg, provider);
   await github.verify();
 
   const issues = await github.listIssues();
@@ -131,7 +134,7 @@ async function handleRun(configPath: string): Promise<void> {
     const stageInstructions = loadStagePrompt(stage);
     const result = await agent.runStage(stage, stageInstructions, issue, requestStageContinuation, completedStageSummaries);
     console.log(result.text);
-    console.log(`\n[${stage}] ${result.status.toUpperCase()} — ${result.toolCalls} tool calls across ${result.rounds} Ollama rounds.`);
+    console.log(`\n[${stage}] ${result.status.toUpperCase()} — ${result.toolCalls} tool calls across ${result.rounds} LLM rounds.`);
 
     if (result.status === 'complete') {
       completedStageSummaries.push({ stage, text: result.text });
@@ -206,7 +209,7 @@ async function handleRun(configPath: string): Promise<void> {
     if (!create) throw new Error(`Branch ${branch} was pushed successfully, but PR creation was declined. Create it manually from ${branch}.`);
   }
 
-  const prBody = `## Summary\nAddresses #${issue.number}.\n\n## Repository push-readiness\n${pushPreparationSummary || 'See repository metadata and commit.'}\n\n## Agent review and validation\n${reviewSummary || 'See commit and repository diff.'}\n\n---\nGenerated locally with local-sde-cli + Ollama.`;
+  const prBody = `## Summary\nAddresses #${issue.number}.\n\n## Repository push-readiness\n${pushPreparationSummary || 'See repository metadata and commit.'}\n\n## Agent review and validation\n${reviewSummary || 'See commit and repository diff.'}\n\n---\nGenerated locally with local-sde-cli + ${cfg.llm.provider}.`;
   console.log(`[publish] Creating pull request against ${base}...`);
   try {
     const url = await github.createPullRequest(branch, base, `Fix #${issue.number}: ${issue.title}`, prBody);
@@ -218,12 +221,12 @@ async function handleRun(configPath: string): Promise<void> {
 
 /**
  * Requests human approval to continue an active stage after its configured tool-call checkpoint.
- * @param checkpoint Current stage name, cumulative tool-call count, and Ollama round count.
+ * @param checkpoint Current stage name, cumulative tool-call count, and LLM round count.
  * @returns `true` when the user approves continuation; otherwise `false` to stop the workflow.
  * Processing: displays the progress totals and prompts the user without discarding the current model conversation.
  */
 async function requestStageContinuation(checkpoint: StageCheckpoint): Promise<boolean> {
-  console.log(`\n[agent checkpoint] Stage: ${checkpoint.stage}; tool calls: ${checkpoint.toolCalls}; Ollama rounds: ${checkpoint.rounds}.`);
+  console.log(`\n[agent checkpoint] Stage: ${checkpoint.stage}; tool calls: ${checkpoint.toolCalls}; LLM rounds: ${checkpoint.rounds}.`);
   const { proceed } = await inquirer.prompt<{ proceed: boolean }>([{
     type: 'confirm',
     name: 'proceed',
@@ -293,7 +296,7 @@ async function handleRunCommand(options: { config: string }): Promise<void> {
  * Processing: attaches `login`, `issues`, and `run` handlers and leaves parsing to `main`. 
  */
 function createCli(): Command {
-  cli.name('sde').description('Local-first GitHub issue-to-PR coding agent powered by Ollama').version('0.2.3');
+  cli.name('sde').description('Local-first GitHub issue-to-PR coding agent powered by a configurable LLM provider (Ollama or OpenAI)').version('0.2.3');
   cli.command('login').description('Verify GitHub credentials and repository access').action(handleLogin);
   cli.command('issues').description('List open GitHub issues').action(handleIssues);
   cli.command('run')
