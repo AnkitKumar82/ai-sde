@@ -43,7 +43,7 @@ webSearch:
     searxng:
       # baseUrl falls back to the SEARXNG_BASE_URL environment variable, then to http://127.0.0.1:8080.
       # The SearXNG instance must have `format: json` enabled in its server configuration.
-      # baseUrl: http://127.0.0.1:8080
+      baseUrl: http://127.0.0.1:8080
       # The API key itself is read from the environment variable named here; never put it in YAML.
       # apiKeyEnv: SEARXNG_API_KEY
       # Per-request timeout; defaults to agent.requestTimeoutMs when omitted.
