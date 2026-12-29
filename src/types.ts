@@ -166,3 +166,28 @@ export interface StageResult {
   /** Number of LLM request/response rounds used by this stage. */
   rounds: number;
 }
+
+/**
+ * Default content of the project-local `.lclSDE/config.json` created by context initialization.
+ * It records the context directory layout so future tooling can locate indexing, vector,
+ * knowledge, task-history, and cache data without hardcoding names.
+ */
+export interface ContextConfig {
+  /** Configuration schema version. */
+  version: number;
+  /** Repository-relative directory names used by the context subsystem, relative to `.lclSDE`. */
+  directories: {
+    /** Directory holding context indexing data. */
+    index: string;
+    /** Directory holding vector database files. */
+    vectors: string;
+    /** Directory holding generated knowledge artifacts. */
+    knowledge: string;
+    /** Directory holding task records. */
+    tasks: string;
+    /** Directory holding task history records. */
+    tasksHistory: string;
+    /** Directory holding disposable cache data. */
+    cache: string;
+  };
+}
