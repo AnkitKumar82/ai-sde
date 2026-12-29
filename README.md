@@ -183,6 +183,7 @@ sde login                  # verify token and repository access
 sde issues                 # list open GitHub issues
 sde run                    # select an issue and run the configured stages
 sde run --config sde.config.yaml
+sde context init [--repo <path>]   # initialize the project-local .lclSDE context directory (defaults to the current directory)
 ```
 
 Without `npm link`, use `npm run dev -- login`, `npm run dev -- issues`, or `npm run dev -- run`.

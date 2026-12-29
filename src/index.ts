@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
 import inquirer from 'inquirer';
+import path from 'node:path';
 import { loadConfig, loadStagePrompt } from './config.js';
+import { initializeContext } from './context.js';
 import { GitHubService } from './github.js';
 import { Agent, type StageCheckpoint } from './agent.js';
 import { createProvider } from './llm/index.js';
@@ -294,9 +296,24 @@ async function handleRunCommand(options: { config: string }): Promise<void> {
 }
 
 /**
+ * Handles the `context init` command after Commander has parsed its options.
+ * @param options Parsed context-command options containing the optional repository path.
+ * @returns Resolves after the context directory is initialized and the summary is printed.
+ * Processing: resolves the repository path (defaulting to the current working directory), delegates to `initializeContext`, and prints a concise summary.
+ */
+async function handleContextInit(options: { repo?: string }): Promise<void> {
+  const repoPath = path.resolve(options.repo ?? process.cwd());
+  const result = await initializeContext(repoPath);
+  console.log(`Initialized context directory: ${result.root}`);
+  console.log(`Directories created: ${result.createdDirectories.length ? result.createdDirectories.join(', ') : '(all already present)'}`);
+  console.log(`config.json: ${result.configCreated ? 'created with default content' : 'preserved (already existed)'}`);
+  console.log(`.gitignore: ${result.gitignoreUpdated ? 'updated with .lclSDE/' : 'unchanged (entry already present)'}`);
+}
+
+/**
  * Registers the CLI commands, descriptions, version, options, and handlers.
  * @returns Configured Commander program.
- * Processing: attaches `login`, `issues`, and `run` handlers and leaves parsing to `main`. 
+ * Processing: attaches `login`, `issues`, `run`, and `context init` handlers and leaves parsing to `main`. 
  */
 function createCli(): Command {
   cli.name('sde').description('Local-first GitHub issue-to-PR coding agent powered by a configurable LLM provider (Ollama or OpenAI)').version('0.2.3');
@@ -306,6 +323,12 @@ function createCli(): Command {
     .description('Select an issue, run the configured local agent stages, and create a PR')
     .option('-c, --config <path>', 'YAML config path', 'sde.config.yaml')
     .action(handleRunCommand);
+  cli.command('context')
+    .description('Manage the project-local AI SDE context directory (.lclSDE)')
+    .command('init')
+    .description('Initialize the .lclSDE context directory inside a repository')
+    .option('-r, --repo <path>', 'Repository path to initialize (default: current working directory)')
+    .action(handleContextInit);
   return cli;
 }
 
