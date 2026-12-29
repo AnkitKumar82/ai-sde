@@ -186,6 +186,17 @@ The Context Manager subsystem (`src/context-manager/`) provides the architecture
 - Indexing failures are reported through the returned `IndexStatus` (`state: 'error'` with a sanitized message) rather than thrown, so callers can always inspect the lifecycle state (`idle` → `indexing` → `ready`/`error`).
 - No vendor type (vector database client, embedding SDK) leaks past the interface boundary; the subsystem can operate end-to-end with mock implementations, as the test suite demonstrates.
 
+### Incremental indexing and file hashing
+
+The subsystem maintains persistent indexing metadata so re-indexing never reprocesses unchanged files:
+
+- `src/context-manager/index-state.ts` computes a SHA-256 content hash per file (`sha256:<hex>` form) — modification detection is content-based and never relies exclusively on timestamps.
+- The state is persisted as `.lclSDE/index/state.json` (`{ version, files: { "<path>": { path, hash, lastIndexedAt, chunkIds, sizeBytes? } } }`), written atomically (temp file + rename) so an interrupted write can never leave a partially-written state file behind.
+- `diffScan` classifies every file as added, modified, deleted, unchanged, or renamed (best-effort: a deleted path is matched to an added path with an identical content hash only when the match is unambiguous on both sides; ambiguous duplicates fall back to delete+add).
+- `IncrementalIndexer` (`src/context-manager/incremental.ts`) implements the optional `IncrementalRepositoryIndexer` capability: `DefaultContextManager.indexRepository` detects it at runtime, embeds only added and modified files, removes deleted and modified documents from the vector store before upserting, and persists the updated state only after the chunks are durable — so an interrupted run recovers by recomputing the same diff on the next run.
+- A corrupt or schema-invalid `state.json` is detected on load, renamed to `state.json.corrupt-<timestamp>`, and replaced by an empty state; because hashing is content-based, every file is simply reprocessed on the next run.
+- State survives application restarts: a new process loads `.lclSDE/index/state.json` and skips every file whose hash still matches.
+
 ### Adding another vector store or embedding provider
 
 1. Create `src/context-manager/<backend>.ts` implementing the relevant interface from `src/context-manager/interfaces.ts` (`VectorStore` for storage, `EmbeddingProvider` for embeddings). Convert vendor-specific shapes to and from the common `Chunk`/`Embedding`/`SearchResult` types inside the adapter.

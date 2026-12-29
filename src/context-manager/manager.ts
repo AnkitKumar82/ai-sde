@@ -8,12 +8,14 @@
  * so the manager can be exercised end-to-end with mocks and never depends on a real vector
  * database or embedding service.
  */
-import type { IndexStatus, SearchQuery, SearchResult } from './types.js';
+import type { Chunk, IndexState, IndexStatus, SearchQuery, SearchResult } from './types.js';
 import type {
   ContextBuilder,
   ContextManager,
   ContextRetriever,
   EmbeddingProvider,
+  IndexStateStore,
+  IncrementalRepositoryIndexer,
   RepositoryIndexer,
   VectorStore
 } from './interfaces.js';
@@ -33,6 +35,13 @@ export type ContextManagerDependencies = {
   retriever: ContextRetriever;
   /** Assembles prompt-ready context text from retrieval results. */
   builder: ContextBuilder;
+  /**
+   * Optional persistence boundary for incremental indexing state. When present and the
+   * injected indexer supports incremental indexing (`indexIncremental`), the manager
+   * persists the updated state only after the changed chunks are durably stored, so an
+   * interrupted run recovers by recomputing the same diff on the next run.
+   */
+  indexStateStore?: IndexStateStore;
 };
 
 /**
@@ -46,6 +55,7 @@ export class DefaultContextManager implements ContextManager {
   private readonly indexer: RepositoryIndexer;
   private readonly retriever: ContextRetriever;
   private readonly builder: ContextBuilder;
+  private readonly indexStateStore: IndexStateStore | undefined;
   private status: IndexStatus = { state: 'idle', documentCount: 0, chunkCount: 0 };
 
   /**
@@ -58,6 +68,7 @@ export class DefaultContextManager implements ContextManager {
     this.indexer = deps.indexer;
     this.retriever = deps.retriever;
     this.builder = deps.builder;
+    this.indexStateStore = deps.indexStateStore;
   }
 
   /**
@@ -76,6 +87,9 @@ export class DefaultContextManager implements ContextManager {
    * @param repoPath Path to the repository root to index.
    * @param options Optional indexing settings; `ignoredPaths` lists repository-relative patterns to exclude.
    * @returns The resulting `IndexStatus`: `state: 'ready'` with counts on success, or `state: 'error'` with a sanitized message on failure. Failures are reported through the status rather than thrown, so callers can always inspect the lifecycle state.
+   * When the injected indexer supports incremental indexing (`indexIncremental`), only the chunks of
+   * added and modified files are embedded; deleted and modified documents are removed from the vector
+   * store first, and the updated index state is persisted only after the chunks are durable.
    * Processing: transitions to `indexing`, then runs indexer → embedding provider → vector store in order;
    * on success records distinct-document and chunk counts plus an ISO-8601 timestamp, and on failure
    * records the error message and transitions to `error`.
@@ -83,12 +97,33 @@ export class DefaultContextManager implements ContextManager {
   async indexRepository(repoPath: string, options?: { ignoredPaths?: string[] }): Promise<IndexStatus> {
     this.status = { ...this.status, state: 'indexing', error: undefined };
     try {
-      const chunks = await this.indexer.index(repoPath, options);
+      let chunks: Chunk[];
+      let nextState: IndexState | undefined;
+      const incrementalIndexer = this.indexer as IncrementalRepositoryIndexer;
+      if (typeof incrementalIndexer.indexIncremental === 'function') {
+        // Incremental path: the indexer diffs the scan against the persisted state and
+        // returns only the chunks of added and modified files; unchanged files are skipped.
+        const result = await incrementalIndexer.indexIncremental(repoPath, options);
+        // Remove stale chunks for deleted and modified files before storing new ones, so
+        // modified files can have their old chunks replaced and deleted files leave no orphans.
+        for (const documentId of result.deletedDocumentIds) await this.vectorStore.delete(documentId);
+        for (const documentId of result.modifiedDocumentIds) await this.vectorStore.delete(documentId);
+        chunks = result.chunks;
+        nextState = result.nextState;
+      } else {
+        chunks = await this.indexer.index(repoPath, options);
+      }
       const embeddings = await this.embeddingProvider.embed(chunks.map((chunk) => chunk.text));
       if (embeddings.length !== chunks.length) {
         throw new Error(`EmbeddingProvider "${this.embeddingProvider.name}" returned ${embeddings.length} embeddings for ${chunks.length} chunks.`);
       }
       await this.vectorStore.upsert(chunks.map((chunk, index) => ({ chunk, embedding: embeddings[index] })));
+      // Persist the incremental index state only after the chunks are durable: if the run
+      // is interrupted before this point, the next run recomputes the same diff and simply
+      // reprocesses the changed files (safe recovery from interrupted indexing).
+      if (nextState !== undefined && this.indexStateStore !== undefined) {
+        await this.indexStateStore.save(nextState);
+      }
       this.status = {
         state: 'ready',
         documentCount: new Set(chunks.map((chunk) => chunk.documentId)).size,
