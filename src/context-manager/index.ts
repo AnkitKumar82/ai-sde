@@ -38,6 +38,10 @@ export function createContextManager(deps: ContextManagerDependencies): ContextM
 
 export { DefaultContextManager } from './manager.js';
 export type { ContextManagerDependencies } from './manager.js';
+export { scanRepository } from './scanner.js';
+export type { ScanOptions, ScannedFile } from './scanner.js';
+export { createGitignoreMatcher, parseGitignore } from './gitignore.js';
+export type { GitignoreMatcher, GitignoreRule } from './gitignore.js';
 export type {
   ContextBuilder,
   ContextManager,
