@@ -168,15 +168,53 @@ export interface StageResult {
 }
 
 /**
- * Default content of the project-local `.lclSDE/config.json` created by context initialization.
- * It records the context directory layout so future tooling can locate indexing, vector,
- * knowledge, task-history, and cache data without hardcoding names.
+ * Validated content of the project-local `.lclSDE/config.json` file. The shape is defined by the
+ * zod schema in `src/context-config.ts`, which applies defaults for every omitted setting, so
+ * `loadContextConfig` always returns a fully populated configuration. Context Manager components
+ * import this single reusable type instead of declaring their own settings shapes.
  */
 export interface ContextConfig {
-  /** Configuration schema version. */
+  /** Configuration schema version; must be one of the versions listed in `SUPPORTED_CONTEXT_CONFIG_VERSIONS`. */
   version: number;
-  /** Repository-relative directory names used by the context subsystem, relative to `.lclSDE`. */
-  directories: {
+  /** Whether project context indexing and retrieval are active; defaults to `true`. */
+  enabled?: boolean;
+  /** Vector storage backend selection; defaults to the `lancedb` provider at `.lclSDE/vectors`. */
+  storage?: {
+    /** Storage backend identifier (e.g. `lancedb`); defaults to `lancedb`. */
+    provider?: string;
+    /** Repository-relative location of the vector store; must resolve inside the repository root. Defaults to `.lclSDE/vectors`. */
+    path?: string;
+  };
+  /** Embedding provider selection; defaults to a local Ollama embedding server. */
+  embeddings?: {
+    /** Embedding provider identifier (e.g. `ollama`); defaults to `ollama`. */
+    provider?: string;
+    /** Embedding model name/tag (e.g. `nomic-embed-text`); defaults to `nomic-embed-text`. */
+    model?: string;
+    /** Base URL of the embedding server; defaults to `http://127.0.0.1:11434`. */
+    baseUrl?: string;
+  };
+  /** Repository scanning settings for the indexer. */
+  indexing?: {
+    /** User-defined include patterns; when non-empty, only matching repository files are indexed. Defaults to `[]`. */
+    include?: string[];
+    /** User-defined exclude patterns skipped during indexing. Defaults to `['node_modules', '.git', 'dist', 'build', 'coverage']`. */
+    exclude?: string[];
+    /** Maximum size of an indexable file in bytes; defaults to 1048576 (1 MiB). */
+    maxFileSizeBytes?: number;
+  };
+  /** Retrieval tuning settings. */
+  retrieval?: {
+    /** Maximum number of results returned per retrieval query; defaults to 10. */
+    topK?: number;
+    /** Minimum similarity score for a result to be kept, in the inclusive range [0, 1]; defaults to 0.3. */
+    minScore?: number;
+  };
+  /**
+   * Legacy repository-relative directory names used by the context subsystem, relative to `.lclSDE`.
+   * Optional: user configuration files that omit this block remain valid.
+   */
+  directories?: {
     /** Directory holding context indexing data. */
     index: string;
     /** Directory holding vector database files. */

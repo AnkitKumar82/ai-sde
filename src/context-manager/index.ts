@@ -47,3 +47,4 @@ export type {
   VectorStore
 } from './interfaces.js';
 export type { Chunk, Document, Embedding, IndexStatus, SearchQuery, SearchResult } from './types.js';
+export type { ContextConfig } from '../types.js';

@@ -208,6 +208,7 @@ Without `npm link`, use `npm run dev -- login`, `npm run dev -- issues`, or `npm
 - `.env`: GitHub repository, PAT, local clone path, Ollama URL/model, and (for the OpenAI provider) `OPENAI_API_KEY`.
 - `sde.config.yaml`: stage order, model/context settings, human checkpoint interval, command/request timeouts, ignored paths, diff limits, publishing approvals, the `llm` provider-selection block, and the optional `webSearch` provider-selection block.
 - `config/stages/*.md`: editable stage objectives plus YAML front matter containing an `allowed_tools` list. The CLI parses and validates this list, exposes only those tools to the LLM provider, and checks every tool call against the allowlist again at the dispatcher boundary. At runtime, the CLI prints the executable path and active stage allowlist so a stale global `sde` installation is immediately visible. Stage names are extensible: add a stage name to `workflow.stages`, create the matching Markdown file, and list only known tool names in its front matter.
+- `.lclSDE/config.json`: project-local context configuration (storage, embeddings, indexing, retrieval) created by `sde context init`; see [Project context configuration](#project-context-configuration) below.
 
 Example stage-file header:
 
@@ -221,6 +222,26 @@ allowed_tools:
 ```
 
 The Markdown content follows the closing `---`. Unknown or duplicate tool names are rejected before the stage starts.
+
+### Project context configuration
+
+`sde context init` creates the project-local `.lclSDE/config.json` file, which controls context indexing and retrieval. The file is validated with a typed schema (`src/context-config.ts`) whenever it is loaded (`loadContextConfig`); every optional setting has a built-in default, so a minimal or missing file resolves to the complete default configuration. The loader is read-only: it never overwrites or modifies an existing user configuration, and invalid input fails with an error naming the file and the offending value or path.
+
+```json
+{
+  "version": 1,
+  "enabled": true,
+  "storage": { "provider": "lancedb", "path": ".lclSDE/vectors" },
+  "embeddings": { "provider": "ollama", "model": "nomic-embed-text", "baseUrl": "http://127.0.0.1:11434" },
+  "indexing": { "include": [], "exclude": ["node_modules", ".git", "dist", "build", "coverage"], "maxFileSizeBytes": 1048576 },
+  "retrieval": { "topK": 10, "minScore": 0.3 }
+}
+```
+
+- `version` must be one of the versions listed in `SUPPORTED_CONTEXT_CONFIG_VERSIONS`; unsupported versions produce an actionable error listing the supported ones, so future schema versions can be added without breaking existing projects.
+- `indexing.include` and `indexing.exclude` accept user-defined patterns; `indexing.maxFileSizeBytes` caps the size of indexable files (default 1 MiB).
+- `storage.path` must resolve inside the repository root; paths that escape it are rejected.
+- `ContextConfig` (`src/types.ts`) is the single reusable type for these settings across Context Manager components.
 
 Each stage has a separate enforced tool allowlist. The design and review stages are read-only and do not receive file mutation or arbitrary command-execution tools. Implementation receives repository read/write tools but no arbitrary command runner. The tests stage receives repository inspection/editing tools and `run_command` to create/update tests and execute validation. The `github-push` stage runs after tests and before the final review. It inspects the actual repository and local environment, then uses engineering judgment to determine which repository-level support, metadata, setup, and ignore/exclusion mechanisms are required for a safe and reproducible push. It is deliberately language- and framework-agnostic: the LLM decides which files, formats, or conventions apply based on repository evidence, and makes only justified changes. The stage instructions do not prescribe a particular ignore-file name or language-specific file list. This stage prepares the repository; it does not commit, push, or create a PR. The final read-only review runs afterward so it can inspect every change made by this preparation stage. The Markdown instructions define stage responsibilities; tool allowlists are enforced by the CLI, not just by prompting. Completed stage summaries are passed to later stages as context.
 

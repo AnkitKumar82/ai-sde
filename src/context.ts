@@ -16,10 +16,30 @@ const CONTEXT_SUBDIRECTORIES: string[] = ['index', 'vectors', 'knowledge', 'task
 
 /**
  * Deterministic default content written to `.lclSDE/config.json` on first initialization.
- * Existing user configuration is never overwritten.
+ * Existing user configuration is never overwritten. The values mirror the schema defaults
+ * in `src/context-config.ts`, so a freshly initialized project loads without validation errors.
  */
 const DEFAULT_CONTEXT_CONFIG: ContextConfig = {
   version: 1,
+  enabled: true,
+  storage: {
+    provider: 'lancedb',
+    path: '.lclSDE/vectors'
+  },
+  embeddings: {
+    provider: 'ollama',
+    model: 'nomic-embed-text',
+    baseUrl: 'http://127.0.0.1:11434'
+  },
+  indexing: {
+    include: [],
+    exclude: ['node_modules', '.git', 'dist', 'build', 'coverage'],
+    maxFileSizeBytes: 1048576
+  },
+  retrieval: {
+    topK: 10,
+    minScore: 0.3
+  },
   directories: {
     index: 'index',
     vectors: 'vectors',
@@ -64,7 +84,7 @@ function isWithin(root: string, candidate: string): boolean {
  * @throws If the candidate escapes the repository root.
  * Processing: resolves the candidate against the root, then applies the lexical containment check.
  */
-function resolveInside(root: string, candidate: string): string {
+export function resolveInside(root: string, candidate: string): string {
   const full = path.resolve(root, candidate);
   if (!isWithin(root, full)) throw new Error(`Path escapes repository root: ${candidate}`);
   return full;
