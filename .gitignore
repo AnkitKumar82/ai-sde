@@ -4,3 +4,8 @@ dist/
 .env.*
 *.log
 .lclSDE/
+secrets
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
