@@ -176,6 +176,21 @@ webSearch:
 
 No changes to the agent orchestration layer (`src/agent.ts`), tool definitions, or workflow stage prompts are required.
 
+## Context Manager
+
+The Context Manager subsystem (`src/context-manager/`) provides the architecture for indexing, storing, retrieving, and building project-specific context. It is fully independent of the underlying vector database and embedding provider: every component communicates through the interfaces in `src/context-manager/interfaces.ts` and the shared data types in `src/context-manager/types.ts` (`Document`, `Chunk`, `Embedding`, `SearchQuery`, `SearchResult`, `IndexStatus`).
+
+- `ContextManager` is the top-level facade, exposing `initialize()`, `indexRepository()`, `search()`, `getStatus()`, and `buildContext()`.
+- `DefaultContextManager` (`src/context-manager/manager.ts`) is pure orchestration: it receives all five collaborators (`EmbeddingProvider`, `VectorStore`, `RepositoryIndexer`, `ContextRetriever`, `ContextBuilder`) via constructor injection and owns no storage, embedding, or retrieval logic itself.
+- `createContextManager(deps)` (`src/context-manager/index.ts`) validates that every required collaborator is present at startup and fails fast with an error listing what is missing.
+- Indexing failures are reported through the returned `IndexStatus` (`state: 'error'` with a sanitized message) rather than thrown, so callers can always inspect the lifecycle state (`idle` → `indexing` → `ready`/`error`).
+- No vendor type (vector database client, embedding SDK) leaks past the interface boundary; the subsystem can operate end-to-end with mock implementations, as the test suite demonstrates.
+
+### Adding another vector store or embedding provider
+
+1. Create `src/context-manager/<backend>.ts` implementing the relevant interface from `src/context-manager/interfaces.ts` (`VectorStore` for storage, `EmbeddingProvider` for embeddings). Convert vendor-specific shapes to and from the common `Chunk`/`Embedding`/`SearchResult` types inside the adapter.
+2. Pass the new adapter to `createContextManager` in place of the previous implementation. No changes to `DefaultContextManager`, the retrieval pipeline, or any consumer are required.
+
 ## Usage
 
 ```bash
