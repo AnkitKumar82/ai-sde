@@ -40,6 +40,8 @@ export { DefaultContextManager } from './manager.js';
 export type { ContextManagerDependencies } from './manager.js';
 export { createEmbeddingProvider, OllamaEmbeddingProvider } from './embeddings.js';
 export type { OllamaEmbeddingOptions } from './embeddings.js';
+export { createVectorStore, LanceDBVectorStore, DOCUMENT_CHUNKS_TABLE, SCHEMA_META_TABLE, VECTOR_SCHEMA_VERSION } from './vector-store.js';
+export type { LanceDBVectorStoreOptions } from './vector-store.js';
 export { scanRepository } from './scanner.js';
 export type { ScanOptions, ScannedFile } from './scanner.js';
 export {
@@ -76,7 +78,10 @@ export type {
   IndexStateStore,
   IncrementalRepositoryIndexer,
   RepositoryIndexer,
-  VectorStore
+  VectorStore,
+  VectorStoreDeleter,
+  FilterableVectorStore,
+  VectorStoreFilter
 } from './interfaces.js';
 export type {
   Chunk,

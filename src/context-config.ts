@@ -17,6 +17,10 @@ export const DEFAULT_EMBEDDING_PROVIDER = 'ollama';
 export const DEFAULT_EMBEDDING_MODEL = 'nomic-embed-text';
 /** Default Ollama server base URL used when `.lclSDE/config.json` omits `embeddings.baseUrl`. */
 export const DEFAULT_EMBEDDING_BASE_URL = 'http://127.0.0.1:11434';
+/** Default vector storage backend identifier used when `.lclSDE/config.json` omits `storage.provider`. */
+export const DEFAULT_VECTOR_STORE_PROVIDER = 'lancedb';
+/** Default repository-relative location of the vector store database files. */
+export const DEFAULT_STORAGE_PATH = '.lclSDE/vectors';
 
 /**
  * Zod schema for the project-local `.lclSDE/config.json` file. Every optional setting has a
@@ -28,8 +32,8 @@ const contextConfigSchema = z.object({
   version: z.number().int().positive(),
   enabled: z.boolean().default(true),
   storage: z.object({
-    provider: z.string().min(1).default('lancedb'),
-    path: z.string().min(1).default('.lclSDE/vectors')
+    provider: z.string().min(1).default(DEFAULT_VECTOR_STORE_PROVIDER),
+    path: z.string().min(1).default(DEFAULT_STORAGE_PATH)
   }).default({}),
   embeddings: z.object({
     provider: z.string().min(1).default(DEFAULT_EMBEDDING_PROVIDER),
