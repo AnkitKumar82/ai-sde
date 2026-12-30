@@ -216,6 +216,19 @@ The subsystem maintains persistent indexing metadata so re-indexing never reproc
 - Every returned vector is validated (finite numeric components, consistent dimensions, optional expected-dimension check), and timeouts, connection failures, and HTTP errors are mapped to concise, credential-free messages.
 - `createEmbeddingProvider(config)` (`src/context-manager/embeddings.ts`) selects the provider by name and applies the same defaults as the configuration schema (`ollama` / `nomic-embed-text` / `http://127.0.0.1:11434`). Query and document embeddings must use the same model to be comparable.
 
+### Vector storage (LanceDB)
+
+`LanceDBVectorStore` (`src/context-manager/lancedb-store.ts`) implements the `VectorStore` interface on top of LanceDB Embedded — a local, serverless vector database:
+
+- Database files live under `.lclSDE/vectors/` (configurable via `storage.path` in `.lclSDE/config.json`; `loadContextConfig` enforces that the location resolves inside the repository root). No separately managed database server is required, and the connection is opened lazily on first use.
+- The `document_chunks` table stores chunk IDs, content, source paths, line ranges, document types, languages, and embedding vectors together; it is created on the first write with the schema inferred from the first batch.
+- Chunk identifiers are stable content hashes, and `upsert` removes any previously stored rows with the same identifiers before inserting, so duplicate chunks are never created during repeated indexing.
+- Deletion is supported by document ID (`delete`), chunk ID (`deleteByChunkId`), and source file path (`deleteByFilePath`). The latter two are exposed through the optional `VectorStoreDeleter` capability interface, detected at runtime exactly like `IncrementalRepositoryIndexer`, so the base `VectorStore` interface stays backward compatible.
+- Metadata-filtered search is exposed through the optional `FilterableVectorStore` capability (`queryFiltered`), accepting the provider-neutral filter (`pathPrefix`, `documentId`, `type`) that the adapter translates into SQL-like predicates.
+- Vector dimensions are validated on write and query: the first stored batch establishes the dimension (or the configured expectation is enforced), and mismatched vectors fail with an actionable error naming the expected and actual lengths.
+- Schema versioning: a small `_meta` table records the schema version; opening a database written by an unsupported version fails with an actionable error listing the supported one.
+- `createVectorStore(config, repoPath)` (`src/context-manager/vector-store.ts`) selects the backend by name and fails fast for unsupported providers, listing the supported ones — mirroring `createEmbeddingProvider`.
+
 ### Adding another vector store or embedding provider
 
 1. Create `src/context-manager/<backend>.ts` implementing the relevant interface from `src/context-manager/interfaces.ts` (`VectorStore` for storage, `EmbeddingProvider` for embeddings). Convert vendor-specific shapes to and from the common `Chunk`/`Embedding`/`SearchResult` types inside the adapter.

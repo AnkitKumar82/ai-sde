@@ -201,3 +201,64 @@ export interface IncrementalRepositoryIndexer extends RepositoryIndexer {
    */
   indexIncremental(repoPath: string, options?: { ignoredPaths?: string[] }): Promise<IncrementalIndexResult>;
 }
+/**
+ * Provider-neutral metadata filter for vector store queries. Filters are expressed in
+ * common terms; store implementations translate them to whatever the backing database
+ * supports (e.g. SQL-like predicates in LanceDB) and must report unsupported filters
+ * explicitly rather than silently ignoring them.
+ */
+export type VectorStoreFilter = {
+  /** When set, only chunks whose `filePath` starts with this prefix are eligible. */
+  pathPrefix?: string;
+  /** When set, only chunks of this document are eligible. */
+  documentId?: string;
+  /** When set, only chunks with this document type (e.g. `source`, `markdown`) are eligible. */
+  type?: string;
+};
+
+/**
+ * Optional capability interface for vector stores that support deletion by chunk ID and by
+ * source file path, in addition to the document-wide `delete(documentId)` required by
+ * `VectorStore`. Stores implementing this interface let callers remove exactly the chunks
+ * that belong to one chunk identifier or one source file. Consumers detect the capability
+ * at runtime (`typeof store.deleteByChunkId === 'function'`) and fall back to the base
+ * interface otherwise, keeping `VectorStore` backward compatible — the same pattern as
+ * `IncrementalRepositoryIndexer`.
+ */
+export interface VectorStoreDeleter extends VectorStore {
+  /**
+   * Removes the stored chunk with the given identifier.
+   * @param chunkId Identifier of the chunk to delete (the chunker's stable content-hash ID).
+   * @returns Resolves when the deletion is durable; deleting an unknown chunk is a no-op.
+   * @throws If the backing store rejects the deletion.
+   */
+  deleteByChunkId(chunkId: string): Promise<void>;
+  /**
+   * Removes every stored chunk whose source file path matches.
+   * @param filePath Repository-relative path of the source file (forward slashes), as stored
+   *   in the chunk's `filePath` field.
+   * @returns Resolves when the deletion is durable; deleting an unknown path is a no-op.
+   * @throws If the backing store rejects the deletion.
+   */
+  deleteByFilePath(filePath: string): Promise<void>;
+}
+
+/**
+ * Optional capability interface for vector stores that support metadata-filtered similarity
+ * search. Stores implementing this interface restrict nearest-neighbor search to chunks
+ * matching the provider-neutral `VectorStoreFilter`; consumers detect the capability at
+ * runtime and fall back to unfiltered `query` otherwise, keeping `VectorStore` backward
+ * compatible — the same pattern as `IncrementalRepositoryIndexer`.
+ */
+export interface FilterableVectorStore extends VectorStore {
+  /**
+   * Returns the `topK` most similar stored chunks to the query embedding, restricted to
+   * chunks matching the filter. Only the filter fields present are applied.
+   * @param embedding Query embedding produced by an `EmbeddingProvider`.
+   * @param topK Maximum number of results to return; must be positive.
+   * @param filter Metadata filter; an empty filter behaves like `query`.
+   * @returns Ranked results ordered by descending score; may be empty when nothing matches.
+   * @throws If the backing store cannot execute the filtered query.
+   */
+  queryFiltered(embedding: Embedding, topK: number, filter: VectorStoreFilter): Promise<SearchResult[]>;
+}
