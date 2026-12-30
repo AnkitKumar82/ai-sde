@@ -34,6 +34,12 @@ const contextConfigSchema = z.object({
     exclude: z.array(z.string()).default(['node_modules', '.git', 'dist', 'build', 'coverage']),
     maxFileSizeBytes: z.number().int().positive().default(1048576)
   }).default({}),
+  chunking: z.object({
+    maxChars: z.number().int().positive().default(1200),
+    overlapChars: z.number().int().nonnegative().default(200)
+  }).refine((chunking) => chunking.overlapChars < chunking.maxChars, {
+    message: 'chunking.overlapChars must be less than chunking.maxChars'
+  }).default({}),
   retrieval: z.object({
     topK: z.number().int().positive().default(10),
     minScore: z.number().min(0).max(1).default(0.3)

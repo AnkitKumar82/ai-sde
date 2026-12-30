@@ -40,6 +40,12 @@ export type Chunk = {
   startLine?: number;
   /** Optional last line of the source range this chunk covers (1-based, inclusive). */
   endLine?: number;
+  /** Optional repository-relative path of the source file (forward slashes); set by chunkers that preserve source traceability. */
+  filePath?: string;
+  /** Optional language identifier derived from the file extension (e.g. `typescript`); set by chunkers that classify source files. */
+  language?: string;
+  /** Optional broad document classification (e.g. `source`, `markdown`, `data`, `text`); set by chunkers that classify documents. */
+  type?: string;
 };
 
 /**

@@ -36,6 +36,10 @@ const DEFAULT_CONTEXT_CONFIG: ContextConfig = {
     exclude: ['node_modules', '.git', 'dist', 'build', 'coverage'],
     maxFileSizeBytes: 1048576
   },
+  chunking: {
+    maxChars: 1200,
+    overlapChars: 200
+  },
   retrieval: {
     topK: 10,
     minScore: 0.3

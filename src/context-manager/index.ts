@@ -55,6 +55,14 @@ export {
 } from './index-state.js';
 export type { ScannedFileWithHash } from './index-state.js';
 export { IncrementalIndexer } from './incremental.js';
+export {
+  TextChunker,
+  DEFAULT_CHUNK_MAX_CHARS,
+  DEFAULT_CHUNK_OVERLAP_CHARS,
+  documentTypeForPath,
+  languageForPath
+} from './chunker.js';
+export type { ChunkingOptions, DocumentType } from './chunker.js';
 export type { ChunkFileFn, IncrementalIndexerOptions } from './incremental.js';
 export { createGitignoreMatcher, parseGitignore } from './gitignore.js';
 export type { GitignoreMatcher, GitignoreRule } from './gitignore.js';
