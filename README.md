@@ -229,6 +229,16 @@ The subsystem maintains persistent indexing metadata so re-indexing never reproc
 - Schema versioning: a small `_meta` table records the schema version; opening a database written by an unsupported version fails with an actionable error listing the supported one.
 - `createVectorStore(config, repoPath)` (`src/context-manager/vector-store.ts`) selects the backend by name and fails fast for unsupported providers, listing the supported ones — mirroring `createEmbeddingProvider`.
 
+### Complete indexing pipeline (`sde context index`)
+
+`sde context index [--repo <path>]` indexes a repository with one operation: it assembles the complete pipeline from the repository's `.lclSDE/config.json` — Repository → File Discovery → File Filtering → Hash Comparison → Document Chunking → Embedding Generation → LanceDB Storage → Index State Update — runs it incrementally, and prints a summary of the results (added/modified/deleted/renamed/unchanged counts, per-file failures, chunk and document counts, duration).
+
+- `createContextPipeline(repoPath)` (`src/context-manager/pipeline.ts`) wires the existing components into a validated `ContextManager` using the configured embedding provider, vector store, chunker, and one shared `FileIndexStateStore`; `indexRepositoryPipeline(repoPath, options)` runs one complete incremental indexing operation and returns an `IndexRunSummary`.
+- Progress is reported through the optional `onProgress` callback (`IndexProgressEvent`: phase, processed, total, path); the CLI prints one line per pipeline phase.
+- Cancellation is supported through an optional `AbortSignal` (the CLI wires SIGINT/Ctrl+C to it). Cancellation is checked at safe boundaries (between files and before embedding, storage, and state persistence), so an interrupted run never leaves the persisted index state ahead of the stored vectors — the next run recomputes the same diff.
+- Individual file failures (unreadable files, files vanishing mid-run) are tolerated: they are reported in the run summary's `failed` list, excluded from the persisted state (so they are retried on the next run), and their stale vectors are never deleted. One bad file does not stop the entire indexing operation.
+- Known transient inconsistency: the manager removes stale chunks of modified files before embedding; if embedding fails, a gap persists until the next successful run. This is self-healing because the index state is persisted only after the chunks are durable.
+
 ### Adding another vector store or embedding provider
 
 1. Create `src/context-manager/<backend>.ts` implementing the relevant interface from `src/context-manager/interfaces.ts` (`VectorStore` for storage, `EmbeddingProvider` for embeddings). Convert vendor-specific shapes to and from the common `Chunk`/`Embedding`/`SearchResult` types inside the adapter.
@@ -242,6 +252,7 @@ sde issues                 # list open GitHub issues
 sde run                    # select an issue and run the configured stages
 sde run --config sde.config.yaml
 sde context init [--repo <path>]   # initialize the project-local .lclSDE context directory (defaults to the current directory)
+sde context index [--repo <path>]  # index the repository into the local vector database (incremental; defaults to the current directory)
 ```
 
 Without `npm link`, use `npm run dev -- login`, `npm run dev -- issues`, or `npm run dev -- run`.

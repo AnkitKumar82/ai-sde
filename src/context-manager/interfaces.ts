@@ -8,7 +8,7 @@
  * This mirrors the `LlmProvider` (`src/llm/provider.ts`) and `WebSearchProvider`
  * (`src/search/provider.ts`) abstractions already used by the agent.
  */
-import type { Chunk, Embedding, IndexState, IncrementalIndexResult, IndexStatus, SearchQuery, SearchResult } from './types.js';
+import type { Chunk, Embedding, IndexRunOptions, IndexState, IncrementalIndexResult, IndexStatus, SearchQuery, SearchResult } from './types.js';
 
 /**
  * Converts texts into embedding vectors. Implementations encapsulate all provider-specific
@@ -78,7 +78,7 @@ export interface RepositoryIndexer {
    * @returns The chunks in document order; empty when the repository has no indexable files.
    * @throws If the repository path is unreadable or the scan fails.
    */
-  index(repoPath: string, options?: { ignoredPaths?: string[] }): Promise<Chunk[]>;
+  index(repoPath: string, options?: IndexRunOptions): Promise<Chunk[]>;
 }
 
 /**
@@ -134,7 +134,7 @@ export interface ContextManager {
    * @param options Optional indexing settings; `ignoredPaths` lists repository-relative patterns to exclude.
    * @returns The resulting `IndexStatus`: `state: 'ready'` with counts on success, or `state: 'error'` with a sanitized message on failure.
    */
-  indexRepository(repoPath: string, options?: { ignoredPaths?: string[] }): Promise<IndexStatus>;
+  indexRepository(repoPath: string, options?: IndexRunOptions): Promise<IndexStatus>;
   /**
    * Retrieves the most relevant stored chunks for the query.
    * @param query Retrieval request including the query text, optional result cap, and optional filters.
@@ -199,7 +199,7 @@ export interface IncrementalRepositoryIndexer extends RepositoryIndexer {
    *   the chunks have been stored; empty chunk list when nothing changed.
    * @throws If the repository path is unreadable or the scan fails.
    */
-  indexIncremental(repoPath: string, options?: { ignoredPaths?: string[] }): Promise<IncrementalIndexResult>;
+  indexIncremental(repoPath: string, options?: IndexRunOptions): Promise<IncrementalIndexResult>;
 }
 /**
  * Provider-neutral metadata filter for vector store queries. Filters are expressed in

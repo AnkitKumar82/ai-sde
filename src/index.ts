@@ -4,6 +4,8 @@ import inquirer from 'inquirer';
 import path from 'node:path';
 import { loadConfig, loadStagePrompt } from './config.js';
 import { initializeContext } from './context.js';
+import { indexRepositoryPipeline } from './context-manager/index.js';
+import type { IndexProgressEvent } from './context-manager/index.js';
 import { GitHubService } from './github.js';
 import { Agent, type StageCheckpoint } from './agent.js';
 import { createProvider } from './llm/index.js';
@@ -311,9 +313,54 @@ async function handleContextInit(options: { repo?: string }): Promise<void> {
 }
 
 /**
+ * Handles the `context index` command after Commander has parsed its options.
+ * @param options Parsed context-command options containing the optional repository path.
+ * @returns Resolves after the repository is indexed and the run summary is printed, or after a
+ *   cancellation is reported.
+ * @throws If the configuration is invalid, indexing is disabled, or the run fails as a whole.
+ * Processing: resolves the repository path (defaulting to the current working directory), wires
+ * SIGINT to an `AbortController` for practical cancellation, runs the assembled indexing
+ * pipeline with a progress callback that prints one line per phase, and prints the run summary
+ * (added/modified/deleted/renamed/unchanged counts, per-file failures, chunks, documents, duration).
+ */
+async function handleContextIndex(options: { repo?: string }): Promise<void> {
+  const repoPath = path.resolve(options.repo ?? process.cwd());
+  const controller = new AbortController();
+  const onSigint = (): void => { controller.abort(); };
+  process.once('SIGINT', onSigint);
+  let lastPhase = '';
+  try {
+    const summary = await indexRepositoryPipeline(repoPath, {
+      signal: controller.signal,
+      onProgress: (event: IndexProgressEvent): void => {
+        if (event.phase !== lastPhase) {
+          lastPhase = event.phase;
+          console.log(`[index] ${event.phase} (${event.processed}/${event.total})`);
+        } else if (event.total > 0 && event.processed >= event.total) {
+          console.log(`[index] ${event.phase} complete (${event.processed}/${event.total})`);
+        }
+      }
+    });
+    console.log(`Indexed repository in ${summary.durationMs} ms.`);
+    console.log(`  added: ${summary.added}, modified: ${summary.modified}, deleted: ${summary.deleted}, renamed: ${summary.renamed}, unchanged: ${summary.unchanged}`);
+    console.log(`  chunks: ${summary.chunkCount}, documents: ${summary.documentCount}, failed: ${summary.failed.length}`);
+    for (const failure of summary.failed.slice(0, 20)) console.log(`  failed: ${failure.path} — ${failure.error}`);
+    if (summary.failed.length > 20) console.log(`  ... and ${summary.failed.length - 20} more failed file(s)`);
+  } catch (error) {
+    if (controller.signal.aborted) {
+      console.log('[index] Indexing cancelled.');
+      return;
+    }
+    throw error;
+  } finally {
+    process.off('SIGINT', onSigint);
+  }
+}
+
+/**
  * Registers the CLI commands, descriptions, version, options, and handlers.
  * @returns Configured Commander program.
- * Processing: attaches `login`, `issues`, `run`, and `context init` handlers and leaves parsing to `main`. 
+ * Processing: attaches `login`, `issues`, `run`, `context init`, and `context index` handlers and leaves parsing to `main`.
  */
 function createCli(): Command {
   cli.name('sde').description('Local-first GitHub issue-to-PR coding agent powered by a configurable LLM provider (Ollama or OpenAI)').version('0.2.3');
@@ -323,12 +370,18 @@ function createCli(): Command {
     .description('Select an issue, run the configured local agent stages, and create a PR')
     .option('-c, --config <path>', 'YAML config path', 'sde.config.yaml')
     .action(handleRunCommand);
-  cli.command('context')
-    .description('Manage the project-local AI SDE context directory (.lclSDE)')
+  const contextCommand = cli.command('context')
+    .description('Manage the project-local AI SDE context directory (.lclSDE)');
+  contextCommand
     .command('init')
     .description('Initialize the .lclSDE context directory inside a repository')
     .option('-r, --repo <path>', 'Repository path to initialize (default: current working directory)')
     .action(handleContextInit);
+  contextCommand
+    .command('index')
+    .description('Index the repository into the local vector database (incremental)')
+    .option('-r, --repo <path>', 'Repository path to index (default: current working directory)')
+    .action(handleContextIndex);
   return cli;
 }
 
