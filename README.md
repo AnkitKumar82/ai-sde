@@ -207,6 +207,15 @@ The subsystem maintains persistent indexing metadata so re-indexing never reproc
 - `language` and `type` metadata are derived from the file extension (TypeScript, JavaScript, Markdown, JSON, YAML, and common source formats; unknown extensions fall back to `text`). Markdown ATX headings act as soft section boundaries; empty or whitespace-only files produce zero chunks.
 - AST-based chunking is a planned follow-up; the chunker plugs into `IncrementalIndexer` through the `ChunkFileFn` injection point with no changes to the indexer.
 
+### Embeddings
+
+`OllamaEmbeddingProvider` (`src/context-manager/ollama-embeddings.ts`) implements the `EmbeddingProvider` interface against the local Ollama `/api/embed` endpoint — no paid embedding API is required:
+
+- The base URL, model (e.g. `nomic-embed-text`, `mxbai-embed-large`), per-request timeout, batch size, and expected vector dimensions are configurable through the `embeddings` block of `.lclSDE/config.json` (`provider`, `model`, `baseUrl`, `timeoutMs`, `dimensions`).
+- Empty input resolves to `[]` without performing any request; larger inputs are split into sequential batches, and the output order and count always match the input.
+- Every returned vector is validated (finite numeric components, consistent dimensions, optional expected-dimension check), and timeouts, connection failures, and HTTP errors are mapped to concise, credential-free messages.
+- `createEmbeddingProvider(config)` (`src/context-manager/embeddings.ts`) selects the provider by name and applies the same defaults as the configuration schema (`ollama` / `nomic-embed-text` / `http://127.0.0.1:11434`). Query and document embeddings must use the same model to be comparable.
+
 ### Adding another vector store or embedding provider
 
 1. Create `src/context-manager/<backend>.ts` implementing the relevant interface from `src/context-manager/interfaces.ts` (`VectorStore` for storage, `EmbeddingProvider` for embeddings). Convert vendor-specific shapes to and from the common `Chunk`/`Embedding`/`SearchResult` types inside the adapter.

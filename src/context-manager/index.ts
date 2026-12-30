@@ -38,6 +38,8 @@ export function createContextManager(deps: ContextManagerDependencies): ContextM
 
 export { DefaultContextManager } from './manager.js';
 export type { ContextManagerDependencies } from './manager.js';
+export { createEmbeddingProvider, OllamaEmbeddingProvider } from './embeddings.js';
+export type { OllamaEmbeddingOptions } from './embeddings.js';
 export { scanRepository } from './scanner.js';
 export type { ScanOptions, ScannedFile } from './scanner.js';
 export {
