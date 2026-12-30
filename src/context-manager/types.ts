@@ -106,6 +106,8 @@ export type IndexStatus = {
   lastIndexedAt?: string;
   /** Sanitized error message from the most recent failed run; absent while the last run succeeded or none has run. */
   error?: string;
+  /** Summary of the most recent successful run (diff counts, per-file failures, duration); absent until the first success. */
+  summary?: IndexRunSummary;
 };
 
 /**
@@ -195,4 +197,79 @@ export type IncrementalIndexResult = {
   modifiedDocumentIds: string[];
   /** The state to persist after the result's chunks have been stored successfully. */
   nextState: IndexState;
+  /**
+   * Per-file failures tolerated during the run (files that could not be read, hashed, or
+   * chunked). Failed files are excluded from `nextState` so they are retried on the next
+   * run, and their stale vectors are never deleted; the run continues with the remaining files.
+   */
+  failed: IndexFileFailure[];
+};/**
+ * Lifecycle phase of one indexing run, reported through `IndexProgressEvent`.
+ * Phases follow the pipeline order: repository discovery → content hashing → chunking →
+ * embedding generation → vector storage → index-state persistence → completion.
+ */
+export type IndexProgressPhase = 'scanning' | 'hashing' | 'chunking' | 'embedding' | 'storing' | 'saving-state' | 'done';
+
+/**
+ * One progress update emitted during an indexing run. Consumers (the CLI, a UI, or a test)
+ * receive these through the optional `onProgress` callback; progress reporting is purely
+ * informational and never influences the run itself.
+ */
+export type IndexProgressEvent = {
+  /** Pipeline phase the event belongs to. */
+  phase: IndexProgressPhase;
+  /** Number of items completed in the current phase so far. */
+  processed: number;
+  /** Total number of items in the current phase; 0 when the phase size is not known up front. */
+  total: number;
+  /** Repository-relative path of the item just processed; absent for phase-boundary events. */
+  path?: string;
+};
+
+/** One per-file failure tolerated during an indexing run; the run continues with the remaining files. */
+export type IndexFileFailure = {
+  /** Repository-relative path of the file that could not be read, hashed, or chunked (forward slashes). */
+  path: string;
+  /** Sanitized error message describing why the file was skipped. */
+  error: string;
+};
+
+/**
+ * Summary of one completed indexing run, attached to the returned `IndexStatus` and printed
+ * by the `sde context index` CLI command. Counts describe the file-level diff computed for
+ * the run; `failed` lists every file that was skipped without aborting the run.
+ */
+export type IndexRunSummary = {
+  /** Number of newly discovered files indexed by the run. */
+  added: number;
+  /** Number of files whose content changed and were re-indexed. */
+  modified: number;
+  /** Number of files removed from the repository whose stored chunks were deleted. */
+  deleted: number;
+  /** Number of best-effort rename/move matches detected by the diff. */
+  renamed: number;
+  /** Number of files skipped because their content hash is unchanged. */
+  unchanged: number;
+  /** Per-file failures tolerated by the run; empty when every file was processed. */
+  failed: IndexFileFailure[];
+  /** Number of chunks embedded and stored by the run (added and modified files only). */
+  chunkCount: number;
+  /** Number of distinct documents covered by the run's chunks. */
+  documentCount: number;
+  /** Wall-clock duration of the run in milliseconds. */
+  durationMs: number;
+};
+
+/**
+ * Options accepted by every indexing entry point (`ContextManager.indexRepository`,
+ * `RepositoryIndexer.index`, `IncrementalRepositoryIndexer.indexIncremental`). All fields
+ * are optional, so existing callers passing `{ ignoredPaths }` remain valid.
+ */
+export type IndexRunOptions = {
+  /** Repository-relative patterns (globs or path prefixes) that must be excluded from scanning. */
+  ignoredPaths?: string[];
+  /** Optional progress callback; invoked with one event per phase boundary and per processed file. */
+  onProgress?: (event: IndexProgressEvent) => void;
+  /** Optional cancellation signal; indexing checks it at safe boundaries (between files and before embed/store/save). */
+  signal?: AbortSignal;
 };

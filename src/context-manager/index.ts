@@ -58,7 +58,7 @@ export {
   INDEX_STATE_VERSION
 } from './index-state.js';
 export type { ScannedFileWithHash } from './index-state.js';
-export { IncrementalIndexer } from './incremental.js';
+export { IncrementalIndexer, checkCancelled } from './incremental.js';
 export {
   TextChunker,
   DEFAULT_CHUNK_MAX_CHARS,
@@ -89,10 +89,17 @@ export type {
   Embedding,
   FileIndexRecord,
   IndexDiff,
+  IndexFileFailure,
+  IndexProgressEvent,
+  IndexProgressPhase,
+  IndexRunOptions,
+  IndexRunSummary,
   IndexState,
   IncrementalIndexResult,
   IndexStatus,
   SearchQuery,
   SearchResult
 } from './types.js';
+export { createContextPipeline, indexRepositoryPipeline } from './pipeline.js';
+export type { ContextPipeline } from './pipeline.js';
 export type { ContextConfig } from '../types.js';
