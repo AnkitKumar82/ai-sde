@@ -11,6 +11,13 @@ import type { ContextConfig } from './types.js';
  */
 export const SUPPORTED_CONTEXT_CONFIG_VERSIONS: readonly number[] = [1];
 
+/** Default embedding provider identifier used when `.lclSDE/config.json` omits `embeddings.provider`. */
+export const DEFAULT_EMBEDDING_PROVIDER = 'ollama';
+/** Default embedding model name/tag used when `.lclSDE/config.json` omits `embeddings.model`. */
+export const DEFAULT_EMBEDDING_MODEL = 'nomic-embed-text';
+/** Default Ollama server base URL used when `.lclSDE/config.json` omits `embeddings.baseUrl`. */
+export const DEFAULT_EMBEDDING_BASE_URL = 'http://127.0.0.1:11434';
+
 /**
  * Zod schema for the project-local `.lclSDE/config.json` file. Every optional setting has a
  * built-in default, so a minimal file (or no file at all) resolves to a complete configuration.
@@ -25,9 +32,13 @@ const contextConfigSchema = z.object({
     path: z.string().min(1).default('.lclSDE/vectors')
   }).default({}),
   embeddings: z.object({
-    provider: z.string().min(1).default('ollama'),
-    model: z.string().min(1).default('nomic-embed-text'),
-    baseUrl: z.string().url().default('http://127.0.0.1:11434')
+    provider: z.string().min(1).default(DEFAULT_EMBEDDING_PROVIDER),
+    model: z.string().min(1).default(DEFAULT_EMBEDDING_MODEL),
+    baseUrl: z.string().url().default(DEFAULT_EMBEDDING_BASE_URL),
+    /** Optional per-request timeout in milliseconds; validated here so invalid values fail fast at load time. */
+    timeoutMs: z.number().int().min(1000).optional(),
+    /** Optional expected vector length; when set, vectors with a different length are rejected. */
+    dimensions: z.number().int().positive().optional()
   }).default({}),
   indexing: z.object({
     include: z.array(z.string()).default([]),

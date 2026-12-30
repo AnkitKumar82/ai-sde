@@ -193,6 +193,10 @@ export interface ContextConfig {
     model?: string;
     /** Base URL of the embedding server; defaults to `http://127.0.0.1:11434`. */
     baseUrl?: string;
+    /** Per-request timeout in milliseconds for embedding requests; must be an integer of at least 1000; defaults to 120000. */
+    timeoutMs?: number;
+    /** Expected number of components per embedding vector; when set, vectors with a different length are rejected; must be a positive integer. */
+    dimensions?: number;
   };
   /** Repository scanning settings for the indexer. */
   indexing?: {

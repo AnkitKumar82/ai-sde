@@ -179,6 +179,27 @@ describe('loadContextConfig — partially specified configuration', () => {
     });
   });
 
+  test('accepts optional embeddings.timeoutMs and embeddings.dimensions when present', async () => {
+    await withTempRepo(async (repo) => {
+      await writeConfig(repo, JSON.stringify({
+        version: 1,
+        embeddings: { provider: 'ollama', model: 'nomic-embed-text', timeoutMs: 5000, dimensions: 768 }
+      }));
+
+      const config = await loadContextConfig(repo);
+      assert.equal(config.embeddings?.timeoutMs, 5000);
+      assert.equal(config.embeddings?.dimensions, 768);
+    });
+  });
+
+  test('leaves embeddings.timeoutMs and embeddings.dimensions absent by default', async () => {
+    await withTempRepo(async (repo) => {
+      const config = await loadContextConfig(repo);
+      assert.equal(config.embeddings?.timeoutMs, undefined);
+      assert.equal(config.embeddings?.dimensions, undefined);
+    });
+  });
+
   test('accepts a legacy configuration containing only version and directories', async () => {
     await withTempRepo(async (repo) => {
       await writeConfig(repo, JSON.stringify({
@@ -231,6 +252,24 @@ describe('loadContextConfig — invalid configuration values', () => {
 
       await writeConfig(repo, JSON.stringify({ version: 1, indexing: { maxFileSizeBytes: -1 } }));
       await assert.rejects(() => loadContextConfig(repo), /indexing\.maxFileSizeBytes/);
+    });
+  });
+
+  test('rejects invalid embeddings.timeoutMs and embeddings.dimensions values', async () => {
+    await withTempRepo(async (repo) => {
+      // timeoutMs must be an integer of at least 1000.
+      await writeConfig(repo, JSON.stringify({ version: 1, embeddings: { timeoutMs: 10 } }));
+      await assert.rejects(() => loadContextConfig(repo), /embeddings\.timeoutMs/);
+
+      await writeConfig(repo, JSON.stringify({ version: 1, embeddings: { timeoutMs: 1500.5 } }));
+      await assert.rejects(() => loadContextConfig(repo), /embeddings\.timeoutMs/);
+
+      // dimensions must be a positive integer.
+      await writeConfig(repo, JSON.stringify({ version: 1, embeddings: { dimensions: 0 } }));
+      await assert.rejects(() => loadContextConfig(repo), /embeddings\.dimensions/);
+
+      await writeConfig(repo, JSON.stringify({ version: 1, embeddings: { dimensions: -1 } }));
+      await assert.rejects(() => loadContextConfig(repo), /embeddings\.dimensions/);
     });
   });
 
