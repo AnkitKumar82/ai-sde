@@ -40,6 +40,22 @@ export { DefaultContextManager } from './manager.js';
 export type { ContextManagerDependencies } from './manager.js';
 export { scanRepository } from './scanner.js';
 export type { ScanOptions, ScannedFile } from './scanner.js';
+export {
+  computeFileHash,
+  createEmptyIndexState,
+  createFileIndexRecord,
+  diffScan,
+  loadIndexState,
+  parseIndexState,
+  resolveIndexStateDirectory,
+  saveIndexState,
+  FileIndexStateStore,
+  INDEX_STATE_FILE_NAME,
+  INDEX_STATE_VERSION
+} from './index-state.js';
+export type { ScannedFileWithHash } from './index-state.js';
+export { IncrementalIndexer } from './incremental.js';
+export type { ChunkFileFn, IncrementalIndexerOptions } from './incremental.js';
 export { createGitignoreMatcher, parseGitignore } from './gitignore.js';
 export type { GitignoreMatcher, GitignoreRule } from './gitignore.js';
 export type {
@@ -47,8 +63,21 @@ export type {
   ContextManager,
   ContextRetriever,
   EmbeddingProvider,
+  IndexStateStore,
+  IncrementalRepositoryIndexer,
   RepositoryIndexer,
   VectorStore
 } from './interfaces.js';
-export type { Chunk, Document, Embedding, IndexStatus, SearchQuery, SearchResult } from './types.js';
+export type {
+  Chunk,
+  Document,
+  Embedding,
+  FileIndexRecord,
+  IndexDiff,
+  IndexState,
+  IncrementalIndexResult,
+  IndexStatus,
+  SearchQuery,
+  SearchResult
+} from './types.js';
 export type { ContextConfig } from '../types.js';

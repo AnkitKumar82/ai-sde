@@ -8,7 +8,7 @@
  * This mirrors the `LlmProvider` (`src/llm/provider.ts`) and `WebSearchProvider`
  * (`src/search/provider.ts`) abstractions already used by the agent.
  */
-import type { Chunk, Embedding, IndexStatus, SearchQuery, SearchResult } from './types.js';
+import type { Chunk, Embedding, IndexState, IncrementalIndexResult, IndexStatus, SearchQuery, SearchResult } from './types.js';
 
 /**
  * Converts texts into embedding vectors. Implementations encapsulate all provider-specific
@@ -154,4 +154,50 @@ export interface ContextManager {
    * @returns The assembled context text; empty string when `results` is empty.
    */
   buildContext(results: SearchResult[], budgetChars: number): string;
+}
+
+/**
+ * Persistence boundary for incremental indexing state. Implementations own where and how
+ * the `IndexState` is stored (a JSON file under `.lclSDE/index/` by default); the manager
+ * and indexer communicate only through this interface, so the state backend is replaceable
+ * (including with an in-memory fake in tests) without changing either component.
+ */
+export interface IndexStateStore {
+  /**
+   * Loads the persisted state, or an empty state when none exists yet.
+   * Implementations must recover safely from a corrupt or schema-invalid persisted file
+   * (e.g. back it up and start from empty state) rather than failing the indexing run.
+   * @returns The persisted state, or a fresh empty state when nothing valid is stored.
+   * @throws Only on unrecoverable storage failures (e.g. the directory is unwritable).
+   */
+  load(): Promise<IndexState>;
+  /**
+   * Persists the state durably. Implementations should write atomically so an interrupted
+   * write can never leave a partially-written state file behind.
+   * @param state The state to persist.
+   * @returns Resolves when the state is durable.
+   * @throws If the backing storage rejects the write.
+   */
+  save(state: IndexState): Promise<void>;
+}
+
+/**
+ * Optional capability interface for indexers that support incremental indexing. An indexer
+ * implementing this interface can diff a fresh scan against the persisted index state and
+ * return only the chunks of added and modified files, so unchanged files are never
+ * re-embedded. `DefaultContextManager` detects the capability at runtime and falls back to
+ * the full-scan flow for plain `RepositoryIndexer` implementations, keeping the interface
+ * backward compatible.
+ */
+export interface IncrementalRepositoryIndexer extends RepositoryIndexer {
+  /**
+   * Scans the repository and returns only the chunks that changed since the last indexed run.
+   * @param repoPath Path to the repository root to scan.
+   * @param options Optional indexer settings; `ignoredPaths` lists repository-relative
+   *   patterns (globs or path prefixes) that must be excluded from scanning.
+   * @returns The changed chunks plus the file-level diff and the state to persist after
+   *   the chunks have been stored; empty chunk list when nothing changed.
+   * @throws If the repository path is unreadable or the scan fails.
+   */
+  indexIncremental(repoPath: string, options?: { ignoredPaths?: string[] }): Promise<IncrementalIndexResult>;
 }
