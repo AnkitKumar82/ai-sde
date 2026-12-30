@@ -203,6 +203,13 @@ export interface ContextConfig {
     /** Maximum size of an indexable file in bytes; defaults to 1048576 (1 MiB). */
     maxFileSizeBytes?: number;
   };
+  /** Text chunking settings for the document chunker (`src/context-manager/chunker.ts`). */
+  chunking?: {
+    /** Maximum number of characters per chunk; must be a positive integer; defaults to 1200. */
+    maxChars?: number;
+    /** Maximum number of characters repeated from the previous chunk at the head of the next one; must be a non-negative integer less than `maxChars`; defaults to 200. */
+    overlapChars?: number;
+  };
   /** Retrieval tuning settings. */
   retrieval?: {
     /** Maximum number of results returned per retrieval query; defaults to 10. */

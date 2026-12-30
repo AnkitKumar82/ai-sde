@@ -63,6 +63,9 @@ describe('loadContextConfig — default configuration', () => {
       assert.deepEqual(config.indexing?.exclude, ['node_modules', '.git', 'dist', 'build', 'coverage']);
       assert.equal(config.indexing?.maxFileSizeBytes, 1048576);
 
+      assert.equal(config.chunking?.maxChars, 1200);
+      assert.equal(config.chunking?.overlapChars, 200);
+
       assert.equal(config.retrieval?.topK, 10);
       assert.equal(config.retrieval?.minScore, 0.3);
 
@@ -133,12 +136,14 @@ describe('loadContextConfig — partially specified configuration', () => {
         storage: { provider: 'lancedb', path: '.lclSDE/vectors' },
         embeddings: { provider: 'ollama', model: 'nomic-embed-text', baseUrl: 'http://127.0.0.1:11434' },
         indexing: { include: [], exclude: ['node_modules', '.git', 'dist', 'build', 'coverage'], maxFileSizeBytes: 1048576 },
+        chunking: { maxChars: 1200, overlapChars: 200 },
         retrieval: { topK: 10, minScore: 0.3 }
       };
       await writeConfig(repo, JSON.stringify(fullConfig));
 
       const config = await loadContextConfig(repo);
       assert.deepEqual(config, fullConfig);
+      assert.deepEqual(config.chunking, { maxChars: 1200, overlapChars: 200 });
     });
   });
 
@@ -370,6 +375,56 @@ describe('loadContextConfig — type reuse', () => {
       // Compile-time check: the loader's return type is the reusable ContextConfig type.
       const config: ContextConfig = await loadContextConfig(repo);
       assert.equal(config.version, 1);
+    });
+  });
+});
+
+describe('loadContextConfig — chunking configuration', () => {
+  test('defaults maxChars to 1200 and overlapChars to 200 when unspecified', async () => {
+    await withTempRepo(async (repo) => {
+      const config = await loadContextConfig(repo);
+      assert.equal(config.chunking?.maxChars, 1200);
+      assert.equal(config.chunking?.overlapChars, 200);
+    });
+  });
+
+  test('honors explicitly specified chunking values', async () => {
+    await withTempRepo(async (repo) => {
+      await writeConfig(repo, JSON.stringify({ version: 1, chunking: { maxChars: 500, overlapChars: 100 } }));
+      const config = await loadContextConfig(repo);
+      assert.equal(config.chunking?.maxChars, 500);
+      assert.equal(config.chunking?.overlapChars, 100);
+    });
+  });
+
+  test('rejects overlapChars greater than or equal to maxChars', async () => {
+    await withTempRepo(async (repo) => {
+      await writeConfig(repo, JSON.stringify({ version: 1, chunking: { maxChars: 100, overlapChars: 100 } }));
+      await assert.rejects(() => loadContextConfig(repo), /overlapChars/);
+
+      await writeConfig(repo, JSON.stringify({ version: 1, chunking: { maxChars: 100, overlapChars: 150 } }));
+      await assert.rejects(() => loadContextConfig(repo), /overlapChars/);
+
+      // The constraint is enforced even when the violation arises from the default overlap (200).
+      await writeConfig(repo, JSON.stringify({ version: 1, chunking: { maxChars: 100 } }));
+      await assert.rejects(() => loadContextConfig(repo), /overlapChars/);
+    });
+  });
+
+  test('rejects a non-positive chunking.maxChars', async () => {
+    await withTempRepo(async (repo) => {
+      await writeConfig(repo, JSON.stringify({ version: 1, chunking: { maxChars: 0 } }));
+      await assert.rejects(() => loadContextConfig(repo), /chunking\.maxChars/);
+
+      await writeConfig(repo, JSON.stringify({ version: 1, chunking: { maxChars: -1 } }));
+      await assert.rejects(() => loadContextConfig(repo), /chunking\.maxChars/);
+    });
+  });
+
+  test('rejects a negative chunking.overlapChars', async () => {
+    await withTempRepo(async (repo) => {
+      await writeConfig(repo, JSON.stringify({ version: 1, chunking: { overlapChars: -1 } }));
+      await assert.rejects(() => loadContextConfig(repo), /chunking\.overlapChars/);
     });
   });
 });

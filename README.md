@@ -197,6 +197,16 @@ The subsystem maintains persistent indexing metadata so re-indexing never reproc
 - A corrupt or schema-invalid `state.json` is detected on load, renamed to `state.json.corrupt-<timestamp>`, and replaced by an empty state; because hashing is content-based, every file is simply reprocessed on the next run.
 - State survives application restarts: a new process loads `.lclSDE/index/state.json` and skips every file whose hash still matches.
 
+### Text-based document chunking
+
+`TextChunker` (`src/context-manager/chunker.ts`) converts each scanned file into the chunks that are embedded and stored:
+
+- Chunk size and overlap are configurable (`chunking.maxChars` / `chunking.overlapChars` in `.lclSDE/config.json`); every chunk respects the configured character limit, with over-long lines hard-split so the limit always wins.
+- Chunks preserve source traceability: `documentId` and `filePath` are the file's forward-slash repository-relative path (the identifier the manager deletes stale chunks by), and `startLine`/`endLine` record the exact source range.
+- Chunk identifiers are stable content hashes (`chunk_<sha256-hex(16)>`), deterministic across runs and machines, and independent of the embedding provider.
+- `language` and `type` metadata are derived from the file extension (TypeScript, JavaScript, Markdown, JSON, YAML, and common source formats; unknown extensions fall back to `text`). Markdown ATX headings act as soft section boundaries; empty or whitespace-only files produce zero chunks.
+- AST-based chunking is a planned follow-up; the chunker plugs into `IncrementalIndexer` through the `ChunkFileFn` injection point with no changes to the indexer.
+
 ### Adding another vector store or embedding provider
 
 1. Create `src/context-manager/<backend>.ts` implementing the relevant interface from `src/context-manager/interfaces.ts` (`VectorStore` for storage, `EmbeddingProvider` for embeddings). Convert vendor-specific shapes to and from the common `Chunk`/`Embedding`/`SearchResult` types inside the adapter.
@@ -245,12 +255,14 @@ The Markdown content follows the closing `---`. Unknown or duplicate tool names 
   "storage": { "provider": "lancedb", "path": ".lclSDE/vectors" },
   "embeddings": { "provider": "ollama", "model": "nomic-embed-text", "baseUrl": "http://127.0.0.1:11434" },
   "indexing": { "include": [], "exclude": ["node_modules", ".git", "dist", "build", "coverage"], "maxFileSizeBytes": 1048576 },
+  "chunking": { "maxChars": 1200, "overlapChars": 200 },
   "retrieval": { "topK": 10, "minScore": 0.3 }
 }
 ```
 
 - `version` must be one of the versions listed in `SUPPORTED_CONTEXT_CONFIG_VERSIONS`; unsupported versions produce an actionable error listing the supported ones, so future schema versions can be added without breaking existing projects.
 - `indexing.include` and `indexing.exclude` accept user-defined patterns; `indexing.maxFileSizeBytes` caps the size of indexable files (default 1 MiB).
+- `chunking.maxChars` and `chunking.overlapChars` control the maximum characters per chunk and the overlap repeated between consecutive chunks (defaults 1200 and 200; `overlapChars` must be less than `maxChars`).
 - `storage.path` must resolve inside the repository root; paths that escape it are rejected.
 - `ContextConfig` (`src/types.ts`) is the single reusable type for these settings across Context Manager components.
 
